@@ -87,7 +87,17 @@
   }
 }
 
+@keyframes like-burst {
+  0%   { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  60%  { transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1.4); opacity: 0.9; }
+  100% { transform: translate(calc(-50% + var(--tx) * 1.6), calc(-50% + var(--ty) * 1.6)) scale(0); opacity: 0; }
+}
+
 @layer utilities {
+  .animate-like-burst {
+    animation: like-burst 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
   .yt-card {
     @apply bg-transparent hover:bg-white/5 transition-colors duration-200 rounded-lg;
   }

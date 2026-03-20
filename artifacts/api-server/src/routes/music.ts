@@ -163,4 +163,26 @@ router.get("/music/categories", (_req, res) => {
   res.json({ categories: CATEGORIES });
 });
 
+router.get("/music/lyrics", async (req, res) => {
+  const { artist, title } = req.query as { artist?: string; title?: string };
+  if (!artist || !title) {
+    res.status(400).json({ success: false, error: "artist and title are required" });
+    return;
+  }
+  try {
+    const lyricsRes = await fetch(
+      `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
+      { headers: { "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)" } }
+    );
+    const data = await lyricsRes.json() as Record<string, unknown>;
+    if (data.lyrics) {
+      res.json({ success: true, lyrics: data.lyrics });
+    } else {
+      res.json({ success: false, lyrics: null });
+    }
+  } catch {
+    res.json({ success: false, lyrics: null });
+  }
+});
+
 export default router;

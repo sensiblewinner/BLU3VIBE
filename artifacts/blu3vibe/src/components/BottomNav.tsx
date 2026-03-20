@@ -14,7 +14,7 @@ export function BottomNav() {
   const [location] = useLocation();
 
   return (
-    <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#0f0f0f] border-t border-white/10 pb-safe">
+    <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#060d18] border-t border-primary/10 pb-safe">
       <div className="flex items-center justify-between px-2 py-1">
         {NAV_ITEMS.map((item) => {
           const isActive = location === item.path;

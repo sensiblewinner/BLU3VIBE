@@ -4,30 +4,15 @@ import { downloadAudio, type MusicTrack } from '@workspace/api-client-react';
 
 export type { MusicTrack };
 
-// Module-level singletons — created once, persist across re-renders
+// Tiny silent WAV — valid audio that plays instantly, used to unlock autoplay
+const SILENCE =
+  'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+
+// Module-level singletons
 const audio = new Audio();
-audio.crossOrigin = 'anonymous';
+// Do NOT set crossOrigin — it can block HLS segment fetches if CORS headers are missing
 
 let hlsInstance: Hls | null = null;
-let audioCtx: AudioContext | null = null;
-
-function unlockAudioContext() {
-  // Create/resume an AudioContext synchronously within the user gesture.
-  // This is the reliable way to satisfy browser autoplay policies.
-  try {
-    if (!audioCtx) {
-      audioCtx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-      // Connect the audio element to this context so it shares the same unlocked context
-      const source = audioCtx.createMediaElementSource(audio);
-      source.connect(audioCtx.destination);
-    }
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume();
-    }
-  } catch {
-    // AudioContext may not be available in all environments
-  }
-}
 
 function destroyHls() {
   if (hlsInstance) {
@@ -36,28 +21,35 @@ function destroyHls() {
   }
 }
 
-function attachStream(url: string) {
+function attachStream(url: string, volume: number) {
   destroyHls();
 
   if (Hls.isSupported()) {
-    hlsInstance = new Hls({ enableWorker: true });
+    hlsInstance = new Hls({ enableWorker: false });
     hlsInstance.loadSource(url);
     hlsInstance.attachMedia(audio);
 
     hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
-      // Audio context is already unlocked from the user gesture — safe to play now
-      audio.play().catch(() => {});
+      audio.volume = volume;
+      audio.play().catch((err) => {
+        console.warn('[BLU3VIBE] audio.play() rejected after HLS load:', err);
+        usePlayerStore.setState({ isPlaying: false, error: 'Playback blocked — tap play to start' });
+      });
     });
 
     hlsInstance.on(Hls.Events.ERROR, (_e, data) => {
       if (data.fatal) {
+        console.error('[BLU3VIBE] HLS fatal error:', data.type, data.details);
         usePlayerStore.setState({ isLoading: false, isPlaying: false, error: 'Stream error' });
       }
     });
   } else if (audio.canPlayType('application/vnd.apple.mpegurl')) {
     // Safari native HLS
     audio.src = url;
+    audio.volume = volume;
     audio.play().catch(() => {});
+  } else {
+    usePlayerStore.setState({ isPlaying: false, error: 'HLS not supported in this browser' });
   }
 }
 
@@ -93,7 +85,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   error: null,
 
   playTrack: async (track, queue) => {
-    // Stop any currently playing audio
     audio.pause();
     destroyHls();
 
@@ -106,10 +97,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       ...(queue ? { queue } : {}),
     });
 
-    // *** UNLOCK AUDIO CONTEXT synchronously within the user-gesture call stack ***
-    // This must happen before any await — AudioContext.resume() called here
-    // grants permission for subsequent audio.play() calls even after async gaps.
-    unlockAudioContext();
+    // ────────────────────────────────────────────────────────────────────
+    // AUTOPLAY UNLOCK — must happen synchronously within the user-gesture
+    // call stack (before any await). Playing a tiny silent audio grants
+    // the browser permission for all future audio.play() calls on this
+    // element, even after async gaps.
+    // ────────────────────────────────────────────────────────────────────
+    audio.src = SILENCE;
+    audio.muted = false;
+    audio.volume = get().volume;
+    try {
+      await audio.play();
+      audio.pause();
+    } catch {
+      // Browser already unlocked or user gesture already consumed — continue
+    }
 
     try {
       const res = await downloadAudio({
@@ -117,9 +119,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       });
 
       if (res.success && res.downloadUrl) {
-        // attachStream calls audio.play() inside MANIFEST_PARSED
-        // The AudioContext is already unlocked, so this will work
-        attachStream(res.downloadUrl);
+        attachStream(res.downloadUrl, get().volume);
         set({ isLoading: false, isPlaying: true });
       } else {
         set({ isLoading: false, isPlaying: false, error: 'Could not load stream' });
@@ -135,7 +135,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   resume: () => {
-    if (audioCtx?.state === 'suspended') audioCtx.resume();
     audio.play().catch(() => {});
     set({ isPlaying: true });
   },
@@ -143,7 +142,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   next: () => {
     const { currentTrack, queue, playTrack } = get();
     if (!currentTrack || queue.length === 0) return;
-    const idx = queue.findIndex(t => t.id === currentTrack.id);
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
     if (idx < queue.length - 1) playTrack(queue[idx + 1]);
     else playTrack(queue[0]);
   },
@@ -151,7 +150,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   prev: () => {
     const { currentTrack, queue, playTrack } = get();
     if (!currentTrack || queue.length === 0) return;
-    const idx = queue.findIndex(t => t.id === currentTrack.id);
+    // If more than 3s in, restart; otherwise go to previous
+    if (audio.currentTime > 3) {
+      audio.currentTime = 0;
+      return;
+    }
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
     if (idx > 0) playTrack(queue[idx - 1]);
     else playTrack(queue[queue.length - 1]);
   },
@@ -163,7 +167,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   setProgress: (progress) => set({ progress }),
   setDuration: (duration) => set({ duration }),
-  addToQueue: (track) => set(state => ({ queue: [...state.queue, track] })),
+  addToQueue: (track) => set((state) => ({ queue: [...state.queue, track] })),
 }));
 
 export { audio };
