@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { type MusicTrack } from '@workspace/api-client-react';
+import { recordPlay } from '@/hooks/use-play-history';
 
 export type { MusicTrack };
 
@@ -47,6 +48,8 @@ const YT_ENDED    = 0;
 const YT_BUFFERING = 3;
 
 // ── Singleton YT player ───────────────────────────────────────────────────────
+
+let lastRecordedId: string | null = null; // deduplicate recordPlay across resume events
 
 let ytPlayer: YTPlayer | null = null;
 let ytReady = false;
@@ -128,6 +131,12 @@ function handleYTStateChange(state: number) {
   const store = usePlayerStore.getState();
 
   if (state === YT_PLAYING) {
+    // Record only on first PLAYING transition for each new track (not resume)
+    const { currentTrack } = usePlayerStore.getState();
+    if (currentTrack && currentTrack.id !== lastRecordedId) {
+      lastRecordedId = currentTrack.id;
+      recordPlay(currentTrack);
+    }
     usePlayerStore.setState({ isPlaying: true, isLoading: false, error: null });
     startProgressPolling();
   } else if (state === YT_PAUSED) {
@@ -210,6 +219,10 @@ export function playWithDeezer(track: MusicTrack) {
     const p = audio.play();
     p.then(() => {
       autoplayUnlocked = true;
+      if (track.id !== lastRecordedId) {
+        lastRecordedId = track.id;
+        recordPlay(track);
+      }
       usePlayerStore.setState({ isLoading: false, isPlaying: true, error: null });
     }).catch((err: DOMException) => {
       if (err?.name === 'AbortError') return;

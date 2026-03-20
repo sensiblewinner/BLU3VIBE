@@ -4,19 +4,20 @@ import { TrackCard } from '@/components/TrackCard';
 import { useGetTrending, useSearchMusic } from '@workspace/api-client-react';
 import { usePlayerStore } from '@/hooks/use-player';
 import type { MusicTrack } from '@/hooks/use-player';
-import { Loader2, Play, Pause, RefreshCw } from 'lucide-react';
+import { usePlayHistory } from '@/hooks/use-play-history';
+import { Loader2, Play, Pause, RefreshCw, Clock, TrendingUp } from 'lucide-react';
 import { clsx } from 'clsx';
 
 const FILTER_CHIPS = ['All', 'Songs', 'Playlists', 'Albums', 'Artists'];
 const GENRES = ['Pop', 'Hip-Hop', 'R&B', 'Electronic', 'Rock', 'Jazz', 'Lo-Fi', 'Afrobeats', 'Latin', 'K-Pop'];
 
 const SPEED_DIAL_QUERIES = [
-  'top hits 2024',
-  'viral songs 2024',
+  'top hits 2025',
+  'viral songs 2025',
   'best pop songs',
   'trending music now',
   'summer hits',
-  'new music 2024',
+  'new music 2025',
   'chart toppers',
   'popular hip hop',
   'best r&b songs',
@@ -70,24 +71,38 @@ export default function Home() {
   const [queryIdx, setQueryIdx] = useState(0);
   const [spinning, setSpinning] = useState(false);
 
+  // Personal listening history
+  const { recentlyPlayed, mostPlayed } = usePlayHistory();
+  const hasHistory = recentlyPlayed.length > 0;
+  const hasMostPlayed = mostPlayed.length >= 4;
+
+  // Fallback data when user has no history yet
   const { data: trendingData, isLoading: trendingLoading } = useGetTrending({ country: 'US' });
-  const { data: topPicksData, isLoading: topPicksLoading } = useSearchMusic({ q: 'top hits 2024' });
+  const { data: topPicksData, isLoading: topPicksLoading } = useSearchMusic({ q: 'top hits 2025' });
   const { data: dialData, isLoading: dialLoading, refetch: refetchDial } = useSearchMusic(
     { q: SPEED_DIAL_QUERIES[queryIdx] },
-    { query: { enabled: true } }
+    { query: { enabled: !hasMostPlayed } }   // skip fetch if user has personal data
   );
 
   const trendingTracks = trendingData?.items || [];
-  const topPicksTracks = topPicksData?.items || [];
+  const fallbackTopPicks = topPicksData?.items || [];
+  const fallbackDial = (dialData?.items || fallbackTopPicks).slice(0, 9);
 
-  const rawDial = dialData?.items || topPicksTracks;
-  const speedDial = rawDial.slice(0, 9);
-  const isDialLoading = dialLoading || topPicksLoading;
+  // Top Picks: recently played (newest first) when available, else fallback
+  const topPicksTracks = hasHistory ? recentlyPlayed : fallbackTopPicks;
+  const topPicksIsPersonal = hasHistory;
+
+  // Speed Dial: most-played when enough data, else fallback generic
+  const speedDial = hasMostPlayed ? mostPlayed.slice(0, 9) : fallbackDial;
+  const dialIsPersonal = hasMostPlayed;
+  const isDialLoading = !hasMostPlayed && (dialLoading || topPicksLoading);
 
   const handleRefresh = () => {
+    if (dialIsPersonal) return; // personal data — nothing to rotate
     setSpinning(true);
-    const nextIdx = (queryIdx + 1 + Math.floor(Math.random() * (SPEED_DIAL_QUERIES.length - 1))) % SPEED_DIAL_QUERIES.length;
-    setQueryIdx(nextIdx);
+    const next = (queryIdx + 1 + Math.floor(Math.random() * (SPEED_DIAL_QUERIES.length - 1))) % SPEED_DIAL_QUERIES.length;
+    setQueryIdx(next);
+    refetchDial();
     setTimeout(() => setSpinning(false), 600);
   };
 
@@ -115,17 +130,31 @@ export default function Home() {
         <section>
           <div className="flex items-end justify-between mb-4">
             <div>
-              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">Start radio from a song</h2>
-              <h1 className="text-2xl font-bold">Speed dial</h1>
+              {dialIsPersonal ? (
+                <>
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <TrendingUp className="w-3.5 h-3.5 text-primary" />
+                    <h2 className="text-sm font-medium text-primary uppercase tracking-wider">Your most played</h2>
+                  </div>
+                  <h1 className="text-2xl font-bold">Speed dial</h1>
+                </>
+              ) : (
+                <>
+                  <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">Start radio from a song</h2>
+                  <h1 className="text-2xl font-bold">Speed dial</h1>
+                </>
+              )}
             </div>
-            <button
-              onClick={handleRefresh}
-              disabled={isDialLoading}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/8 hover:bg-white/15 text-muted-foreground hover:text-white text-xs font-medium transition-all disabled:opacity-40"
-            >
-              <RefreshCw className={clsx('w-3.5 h-3.5 transition-transform duration-500', spinning && 'rotate-180')} />
-              Refresh
-            </button>
+            {!dialIsPersonal && (
+              <button
+                onClick={handleRefresh}
+                disabled={isDialLoading}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/8 hover:bg-white/15 text-muted-foreground hover:text-white text-xs font-medium transition-all disabled:opacity-40"
+              >
+                <RefreshCw className={clsx('w-3.5 h-3.5 transition-transform duration-500', spinning && 'rotate-180')} />
+                Refresh
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-3 gap-2.5">
@@ -141,15 +170,27 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Top Picks Shelf */}
+        {/* Top Picks / Recently Played */}
         <section>
           <div className="mb-4">
-            <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">For you</h2>
-            <h1 className="text-2xl font-bold">Top Picks</h1>
+            {topPicksIsPersonal ? (
+              <>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <Clock className="w-3.5 h-3.5 text-primary" />
+                  <h2 className="text-sm font-medium text-primary uppercase tracking-wider">Jump back in</h2>
+                </div>
+                <h1 className="text-2xl font-bold">Recently played</h1>
+              </>
+            ) : (
+              <>
+                <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">For you</h2>
+                <h1 className="text-2xl font-bold">Top Picks</h1>
+              </>
+            )}
           </div>
 
           <div className="flex overflow-x-auto no-scrollbar gap-5 pb-4">
-            {topPicksLoading ? (
+            {!topPicksIsPersonal && topPicksLoading ? (
               <div className="flex items-center justify-center w-full h-48">
                 <Loader2 className="w-8 h-8 animate-spin text-primary" />
               </div>
