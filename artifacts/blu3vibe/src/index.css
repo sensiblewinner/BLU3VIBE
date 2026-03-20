@@ -5,33 +5,33 @@
   --font-sans: 'Plus Jakarta Sans', sans-serif;
   --font-display: 'Syncopate', sans-serif;
 
-  --color-background: hsl(0 0% 6%);
+  --color-background: hsl(216 60% 7%);
   --color-foreground: hsl(0 0% 100%);
   
-  --color-card: hsl(0 0% 12%);
+  --color-card: hsl(218 45% 11%);
   --color-card-foreground: hsl(0 0% 100%);
   
-  --color-popover: hsl(0 0% 12%);
+  --color-popover: hsl(218 45% 11%);
   --color-popover-foreground: hsl(0 0% 100%);
   
-  --color-primary: hsl(348 100% 50%);
-  --color-primary-foreground: hsl(0 0% 100%);
+  --color-primary: hsl(199 100% 50%);
+  --color-primary-foreground: hsl(0 0% 0%);
   
-  --color-secondary: hsl(0 0% 16%);
+  --color-secondary: hsl(220 15% 18%);
   --color-secondary-foreground: hsl(0 0% 100%);
   
-  --color-muted: hsl(0 0% 16%);
-  --color-muted-foreground: hsl(0 0% 67%);
+  --color-muted: hsl(220 10% 14%);
+  --color-muted-foreground: hsl(0 0% 60%);
   
-  --color-accent: hsl(0 0% 20%);
+  --color-accent: hsl(199 80% 35%);
   --color-accent-foreground: hsl(0 0% 100%);
   
-  --color-destructive: hsl(0 100% 50%);
+  --color-destructive: hsl(0 85% 55%);
   --color-destructive-foreground: hsl(0 0% 100%);
   
-  --color-border: hsl(0 0% 16%);
-  --color-input: hsl(0 0% 16%);
-  --color-ring: hsl(348 100% 50%);
+  --color-border: hsl(220 12% 18%);
+  --color-input: hsl(220 12% 14%);
+  --color-ring: hsl(199 100% 50%);
   
   --radius-xl: 0.75rem;
   --radius-2xl: 1rem;
@@ -42,33 +42,33 @@
 }
 
 :root {
-  --background: 0 0% 6%;
+  --background: 216 60% 7%;
   --foreground: 0 0% 100%;
   
-  --card: 0 0% 12%;
+  --card: 218 45% 11%;
   --card-foreground: 0 0% 100%;
   
-  --popover: 0 0% 12%;
+  --popover: 218 45% 11%;
   --popover-foreground: 0 0% 100%;
   
-  --primary: 348 100% 50%;
-  --primary-foreground: 0 0% 100%;
+  --primary: 199 100% 50%;
+  --primary-foreground: 0 0% 0%;
   
-  --secondary: 0 0% 16%;
+  --secondary: 220 15% 18%;
   --secondary-foreground: 0 0% 100%;
   
-  --muted: 0 0% 16%;
-  --muted-foreground: 0 0% 67%;
+  --muted: 220 10% 14%;
+  --muted-foreground: 0 0% 60%;
   
-  --accent: 0 0% 20%;
+  --accent: 199 80% 35%;
   --accent-foreground: 0 0% 100%;
   
-  --destructive: 0 100% 50%;
+  --destructive: 0 85% 55%;
   --destructive-foreground: 0 0% 100%;
 
-  --border: 0 0% 16%;
-  --input: 0 0% 16%;
-  --ring: 348 100% 50%;
+  --border: 220 12% 18%;
+  --input: 220 12% 14%;
+  --ring: 199 100% 50%;
   
   --radius: 0.5rem;
 }

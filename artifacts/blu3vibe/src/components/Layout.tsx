@@ -20,12 +20,12 @@ export function Layout({ children, showSearch = true }: LayoutProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#0f0f0f] text-foreground flex flex-col md:flex-row">
+    <div className="min-h-screen bg-[#060d18] text-foreground flex flex-col md:flex-row">
       <Sidebar />
       
       <div className="flex-1 flex flex-col min-w-0 md:ml-[72px] lg:ml-[240px] pb-[130px] md:pb-[90px]">
         {showSearch && (
-          <header className="sticky top-0 z-30 bg-[#0f0f0f]/95 backdrop-blur-sm px-4 py-3 flex items-center justify-between gap-4 h-16 md:h-20">
+          <header className="sticky top-0 z-30 bg-[#060d18]/95 backdrop-blur-sm border-b border-primary/5 px-4 py-3 flex items-center justify-between gap-4 h-16 md:h-20">
             <div className="flex items-center gap-2 md:hidden">
               <img src={`${import.meta.env.BASE_URL}images/logo-mark.png`} alt="BLU3VIBE" className="w-8 h-8 object-contain" />
             </div>
@@ -37,10 +37,10 @@ export function Layout({ children, showSearch = true }: LayoutProps) {
                   type="search" 
                   placeholder="Search songs, artists, albums..." 
                   onKeyDown={handleSearch}
-                  className="w-full bg-[#1f1f1f] border border-transparent rounded-full py-2.5 pl-12 pr-4 focus:outline-none focus:bg-[#2a2a2a] transition-colors placeholder:text-muted-foreground text-sm"
+                  className="w-full bg-[#0d1b30] border border-primary/10 rounded-full py-2.5 pl-12 pr-4 focus:outline-none focus:border-primary/40 focus:bg-[#0f2040] transition-colors placeholder:text-muted-foreground text-sm"
                 />
               </div>
-              <button className="hidden sm:flex items-center justify-center w-10 h-10 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] shrink-0 transition-colors">
+              <button className="hidden sm:flex items-center justify-center w-10 h-10 rounded-full bg-[#0d1b30] border border-primary/10 hover:border-primary/40 hover:bg-[#0f2040] shrink-0 transition-colors">
                 <Mic2 className="w-5 h-5 text-white" />
               </button>
             </div>

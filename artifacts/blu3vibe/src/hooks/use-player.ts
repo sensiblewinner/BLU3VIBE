@@ -9,6 +9,25 @@ const audio = new Audio();
 audio.crossOrigin = 'anonymous';
 
 let hlsInstance: Hls | null = null;
+let audioCtx: AudioContext | null = null;
+
+function unlockAudioContext() {
+  // Create/resume an AudioContext synchronously within the user gesture.
+  // This is the reliable way to satisfy browser autoplay policies.
+  try {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      // Connect the audio element to this context so it shares the same unlocked context
+      const source = audioCtx.createMediaElementSource(audio);
+      source.connect(audioCtx.destination);
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  } catch {
+    // AudioContext may not be available in all environments
+  }
+}
 
 function destroyHls() {
   if (hlsInstance) {
@@ -24,20 +43,21 @@ function attachStream(url: string) {
     hlsInstance = new Hls({ enableWorker: true });
     hlsInstance.loadSource(url);
     hlsInstance.attachMedia(audio);
-    // Don't call audio.play() here — it's already playing (muted)
-    // Just unmute and let the stream load in
+
     hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
-      audio.muted = false;
+      // Audio context is already unlocked from the user gesture — safe to play now
+      audio.play().catch(() => {});
     });
+
     hlsInstance.on(Hls.Events.ERROR, (_e, data) => {
       if (data.fatal) {
-        audio.muted = false; // unmute anyway so user knows something happened
+        usePlayerStore.setState({ isLoading: false, isPlaying: false, error: 'Stream error' });
       }
     });
   } else if (audio.canPlayType('application/vnd.apple.mpegurl')) {
     // Safari native HLS
     audio.src = url;
-    audio.muted = false;
+    audio.play().catch(() => {});
   }
 }
 
@@ -51,7 +71,6 @@ interface PlayerState {
   duration: number;
   error: string | null;
 
-  // Actions
   playTrack: (track: MusicTrack, queue?: MusicTrack[]) => Promise<void>;
   pause: () => void;
   resume: () => void;
@@ -74,36 +93,34 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   error: null,
 
   playTrack: async (track, queue) => {
+    // Stop any currently playing audio
+    audio.pause();
+    destroyHls();
+
     set({
       currentTrack: track,
       isLoading: true,
-      isPlaying: true,
+      isPlaying: false,
       progress: 0,
       error: null,
       ...(queue ? { queue } : {}),
     });
 
-    // *** CRITICAL: call audio.play() synchronously within the user-gesture stack ***
-    // Play muted so the browser allows it even under autoplay restrictions.
-    // Once the HLS stream loads, we unmute.
-    audio.muted = true;
-    audio.src = ''; // clear any previous native src
+    // *** UNLOCK AUDIO CONTEXT synchronously within the user-gesture call stack ***
+    // This must happen before any await — AudioContext.resume() called here
+    // grants permission for subsequent audio.play() calls even after async gaps.
+    unlockAudioContext();
 
-    try {
-      await audio.play();
-    } catch {
-      // Some browsers still refuse; try again silently
-    }
-
-    // Now fetch the real stream URL asynchronously (gesture no longer needed)
     try {
       const res = await downloadAudio({
         url: `https://www.youtube.com/watch?v=${track.id}`,
       });
 
       if (res.success && res.downloadUrl) {
+        // attachStream calls audio.play() inside MANIFEST_PARSED
+        // The AudioContext is already unlocked, so this will work
         attachStream(res.downloadUrl);
-        set({ isLoading: false });
+        set({ isLoading: false, isPlaying: true });
       } else {
         set({ isLoading: false, isPlaying: false, error: 'Could not load stream' });
       }
@@ -118,6 +135,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   resume: () => {
+    if (audioCtx?.state === 'suspended') audioCtx.resume();
     audio.play().catch(() => {});
     set({ isPlaying: true });
   },
@@ -148,5 +166,4 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   addToQueue: (track) => set(state => ({ queue: [...state.queue, track] })),
 }));
 
-// Export audio element so PlayerBar can attach event listeners
 export { audio };

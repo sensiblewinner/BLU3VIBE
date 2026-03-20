@@ -26,7 +26,7 @@ export default function Home() {
               <button 
                 key={chip} 
                 className={`px-4 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-                  i === 0 ? 'bg-white text-black' : 'bg-white/10 hover:bg-white/20 text-white'
+                  i === 0 ? 'bg-primary text-black' : 'bg-white/10 hover:bg-white/20 text-white'
                 }`}
               >
                 {chip}
