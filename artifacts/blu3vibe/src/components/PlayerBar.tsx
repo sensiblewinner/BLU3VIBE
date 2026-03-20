@@ -276,285 +276,193 @@ export function PlayerBar() {
   const currentIdx = queue.findIndex((t) => t.id === currentTrack.id);
   const upNext = currentIdx >= 0 ? queue.slice(currentIdx + 1) : queue;
 
+  // ── Reusable tab panel markup (used in both mobile and desktop) ─────────────
+  const tabContent = (
+    <>
+      {activeTab === 'upnext' && (
+        <div className="space-y-1">
+          {upNext.length === 0 ? (
+            <p className="text-muted-foreground text-sm text-center py-8">Queue is empty</p>
+          ) : (
+            upNext.map((track) => (
+              <TrackCard key={track.id} track={track} layout="horizontal" queue={queue} />
+            ))
+          )}
+        </div>
+      )}
+      {activeTab === 'lyrics' && (
+        <div className="min-h-[200px]">
+          {lyricsLoading ? (
+            <div className="flex justify-center py-12">
+              <Loader2 className="w-7 h-7 text-primary animate-spin" />
+            </div>
+          ) : instrumental ? (
+            <div className="flex flex-col items-center py-12 text-center gap-3">
+              <Radio className="w-10 h-10 text-primary opacity-60" />
+              <p className="text-white/70 text-sm font-medium">This track is instrumental</p>
+            </div>
+          ) : syncedLines && syncedLines.length > 0 ? (
+            <KaraokeView lines={syncedLines} progress={progress} />
+          ) : plainLyrics ? (
+            <pre className="whitespace-pre-wrap text-sm text-white/80 leading-7 font-sans px-1">{plainLyrics}</pre>
+          ) : (
+            <div className="flex flex-col items-center py-12 text-center gap-3">
+              <FileText className="w-10 h-10 text-muted-foreground opacity-40" />
+              <p className="text-muted-foreground text-sm">Lyrics not available for this track</p>
+            </div>
+          )}
+        </div>
+      )}
+      {activeTab === 'related' && (
+        <div className="space-y-1">
+          {relatedTracks.length === 0 ? (
+            <div className="flex justify-center py-12">
+              <Loader2 className="w-7 h-7 text-primary animate-spin" />
+            </div>
+          ) : (
+            relatedTracks.map((track) => (
+              <TrackCard key={track.id} track={track} layout="horizontal" queue={relatedTracks} />
+            ))
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const tabBar = (sticky: boolean) => (
+    <div className={clsx('px-4 z-10', sticky && 'sticky top-0 bg-[#060d18]/90 backdrop-blur-md')}>
+      <div className="flex border-b border-white/10">
+        {([
+          { id: 'upnext', label: 'Up Next', icon: ListMusic },
+          { id: 'lyrics', label: 'Lyrics', icon: FileText },
+          { id: 'related', label: 'Related', icon: Radio },
+        ] as const).map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            onClick={() => setActiveTab(id)}
+            className={clsx(
+              'flex items-center gap-1.5 px-4 py-3 text-sm font-medium border-b-2 transition-colors -mb-px',
+              activeTab === id ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-white',
+            )}
+          >
+            <Icon className="w-4 h-4" />
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   // ── Expanded / full-screen player ────────────────────────────────────────
   if (expanded) {
     return (
       <div className="fixed inset-0 z-50 flex flex-col bg-[#060d18] animate-in slide-in-from-bottom duration-300 overflow-hidden">
         {/* Blurred art background */}
         <div className="absolute inset-0 pointer-events-none">
-          <img
-            src={currentTrack.thumbnail}
-            alt=""
-            className="w-full h-full object-cover scale-125 blur-[80px] opacity-15"
-          />
+          <img src={currentTrack.thumbnail} alt="" className="w-full h-full object-cover scale-125 blur-[80px] opacity-15" />
           <div className="absolute inset-0 bg-[#060d18]/80" />
         </div>
 
         {/* ── Header ── */}
         <header className="relative z-10 flex items-center justify-between px-4 pt-safe pt-4 pb-3 border-b border-primary/10 shrink-0">
-          <button
-            onClick={() => setExpanded(false)}
-            className="p-2 hover:bg-white/10 rounded-full transition-colors"
-          >
+          <button onClick={() => setExpanded(false)} className="p-2 hover:bg-white/10 rounded-full transition-colors">
             <ChevronDown className="w-6 h-6" />
           </button>
           <div className="text-center">
             <p className="text-[11px] uppercase tracking-[0.15em] text-muted-foreground font-medium">Now Playing</p>
             <p className="text-sm font-semibold truncate max-w-[200px]">{currentTrack.channelTitle}</p>
           </div>
-          <button
-            onClick={() => setExpanded(false)}
-            className="p-2 hover:bg-white/10 rounded-full transition-colors opacity-0 pointer-events-none"
-          >
-            <X className="w-6 h-6" />
-          </button>
+          <div className="w-10" />
         </header>
 
-        {/* ── Scrollable body ── */}
-        <div className="relative z-10 flex-1 overflow-y-auto no-scrollbar">
-          <div className="px-6 pt-6 pb-4 flex flex-col items-center">
+        {/* ── Body: single column mobile / two-panel desktop ── */}
+        <div className="relative z-10 flex-1 overflow-hidden flex flex-col md:flex-row">
 
-            {/* Album art */}
-            <div className="relative w-full max-w-xs aspect-square rounded-2xl overflow-hidden shadow-2xl shadow-primary/20 ring-1 ring-primary/20 mb-6 shrink-0">
-              <img src={currentTrack.thumbnail} className="w-full h-full object-cover" alt="" />
-              {isLoading && (
-                <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
-                  <Loader2 className="w-10 h-10 text-primary animate-spin" />
-                </div>
-              )}
-            </div>
+          {/* ── LEFT PANEL — art + info + controls ── */}
+          <div className="md:w-[420px] lg:w-[480px] md:border-r md:border-white/8 flex flex-col overflow-y-auto no-scrollbar md:overflow-hidden">
+            <div className="flex flex-col items-center px-8 pt-6 pb-6 md:flex-1 md:justify-center gap-5">
 
-            {/* Title + actions */}
-            <div className="w-full max-w-xs mb-5">
-              <h2 className="text-xl font-bold truncate text-white leading-tight mb-1">
-                {currentTrack.title}
-              </h2>
-              <p className="text-muted-foreground text-sm truncate">{currentTrack.channelTitle}</p>
-            </div>
-
-            {/* ── Action buttons ── */}
-            <div className="flex items-center justify-between w-full max-w-xs mb-6">
-              {/* Like */}
-              <button
-                onClick={handleLike}
-                className="relative flex flex-col items-center gap-1 group"
-                title="Like"
-              >
-                <div className="relative w-11 h-11 flex items-center justify-center rounded-full bg-white/5 hover:bg-primary/20 transition-colors">
-                  <Heart
-                    className={clsx(
-                      'w-5 h-5 transition-all duration-200',
-                      saved ? 'fill-primary text-primary scale-110' : 'text-muted-foreground group-hover:text-primary',
-                    )}
-                  />
-                  <LikeAnimation active={likeAnim} />
-                </div>
-                <span className="text-[10px] text-muted-foreground">Like</span>
-              </button>
-
-              {/* Dislike */}
-              <button
-                onClick={handleDislike}
-                className="relative flex flex-col items-center gap-1 group"
-                title="Dislike"
-              >
-                <div className="w-11 h-11 flex items-center justify-center rounded-full bg-white/5 hover:bg-red-500/20 transition-colors">
-                  <ThumbsDown
-                    className={clsx(
-                      'w-5 h-5 transition-all',
-                      disliked ? 'fill-red-400 text-red-400' : 'text-muted-foreground group-hover:text-red-400',
-                    )}
-                  />
-                </div>
-                <span className="text-[10px] text-muted-foreground">Dislike</span>
-              </button>
-
-              {/* Download */}
-              <button
-                onClick={handleDownload}
-                className="relative flex flex-col items-center gap-1 group"
-                title="Download"
-              >
-                <div className="w-11 h-11 flex items-center justify-center rounded-full bg-white/5 hover:bg-primary/20 transition-colors">
-                  {isDownloading ? (
-                    <Loader2 className="w-5 h-5 text-primary animate-spin" />
-                  ) : (
-                    <Download className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />
-                  )}
-                </div>
-                <span className="text-[10px] text-muted-foreground">Download</span>
-              </button>
-
-              {/* Save */}
-              <button
-                onClick={handleLike}
-                className="relative flex flex-col items-center gap-1 group"
-                title="Save to Library"
-              >
-                <div className="w-11 h-11 flex items-center justify-center rounded-full bg-white/5 hover:bg-primary/20 transition-colors">
-                  <Bookmark
-                    className={clsx(
-                      'w-5 h-5 transition-all',
-                      saved ? 'fill-primary text-primary' : 'text-muted-foreground group-hover:text-primary',
-                    )}
-                  />
-                </div>
-                <span className="text-[10px] text-muted-foreground">Save</span>
-              </button>
-
-              {/* Share */}
-              <button
-                onClick={handleShare}
-                className="relative flex flex-col items-center gap-1 group"
-                title="Share"
-              >
-                <div className="w-11 h-11 flex items-center justify-center rounded-full bg-white/5 hover:bg-primary/20 transition-colors">
-                  <Share2 className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />
-                </div>
-                <span className="text-[10px] text-muted-foreground">Share</span>
-              </button>
-            </div>
-
-            {/* ── Progress ── */}
-            <div className="w-full max-w-xs mb-4">
-              <div className="relative w-full h-1.5 bg-white/10 rounded-full cursor-pointer group">
-                <div
-                  className="h-full bg-primary rounded-full relative transition-all"
-                  style={{ width: `${progressPct}%` }}
-                >
-                  <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow opacity-0 group-hover:opacity-100 transition-opacity" />
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max={duration || 100}
-                  value={progress}
-                  onChange={handleSeek}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                />
+              {/* Album art */}
+              <div className="relative w-full max-w-[280px] md:max-w-[320px] lg:max-w-[360px] aspect-square rounded-2xl overflow-hidden shadow-2xl shadow-primary/20 ring-1 ring-primary/20 shrink-0">
+                <img src={currentTrack.thumbnail} className="w-full h-full object-cover" alt="" />
+                {isLoading && (
+                  <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+                    <Loader2 className="w-10 h-10 text-primary animate-spin" />
+                  </div>
+                )}
               </div>
-              <div className="flex justify-between text-[11px] text-muted-foreground mt-1.5 font-medium tabular-nums">
-                <span>{fmt(progress)}</span>
-                <span>{fmt(duration)}</span>
+
+              {/* Title */}
+              <div className="w-full max-w-[360px] text-center md:text-left">
+                <h2 className="text-xl font-bold truncate text-white leading-tight mb-1">{currentTrack.title}</h2>
+                <p className="text-muted-foreground text-sm truncate">{currentTrack.channelTitle}</p>
               </div>
-            </div>
 
-            {/* ── Playback controls ── */}
-            <div className="flex items-center justify-between w-full max-w-xs mb-6">
-              <button className="p-2 text-muted-foreground hover:text-white transition-colors">
-                <Shuffle className="w-5 h-5" />
-              </button>
-              <button onClick={prev} aria-label="Previous" className="p-2 text-white hover:text-primary transition-colors">
-                <SkipBack className="w-7 h-7 fill-current" />
-              </button>
-              <button
-                onClick={isPlaying ? pause : resume}
-                aria-label={isLoading ? 'Loading' : isPlaying ? 'Pause' : 'Play'}
-                className="w-16 h-16 flex items-center justify-center rounded-full bg-primary text-black hover:scale-105 active:scale-95 transition-transform shadow-lg shadow-primary/30"
-              >
-                {isLoading
-                  ? <Loader2 className="w-7 h-7 animate-spin" />
-                  : isPlaying
-                  ? <Pause className="w-7 h-7 fill-current" />
-                  : <Play className="w-7 h-7 fill-current ml-1" />}
-              </button>
-              <button onClick={next} aria-label="Next" className="p-2 text-white hover:text-primary transition-colors">
-                <SkipForward className="w-7 h-7 fill-current" />
-              </button>
-              <button className="p-2 text-muted-foreground hover:text-white transition-colors">
-                <Repeat className="w-5 h-5" />
-              </button>
-            </div>
+              {/* Action buttons */}
+              <div className="flex items-center justify-between w-full max-w-[360px]">
+                {[
+                  { onClick: handleLike, icon: <Heart className={clsx('w-5 h-5 transition-all duration-200', saved ? 'fill-primary text-primary scale-110' : 'text-muted-foreground group-hover:text-primary')} />, extra: <LikeAnimation active={likeAnim} />, label: 'Like', hover: 'hover:bg-primary/20' },
+                  { onClick: handleDislike, icon: <ThumbsDown className={clsx('w-5 h-5 transition-all', disliked ? 'fill-red-400 text-red-400' : 'text-muted-foreground group-hover:text-red-400')} />, label: 'Dislike', hover: 'hover:bg-red-500/20' },
+                  { onClick: handleDownload, icon: isDownloading ? <Loader2 className="w-5 h-5 text-primary animate-spin" /> : <Download className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />, label: 'Download', hover: 'hover:bg-primary/20' },
+                  { onClick: handleLike, icon: <Bookmark className={clsx('w-5 h-5 transition-all', saved ? 'fill-primary text-primary' : 'text-muted-foreground group-hover:text-primary')} />, label: 'Save', hover: 'hover:bg-primary/20' },
+                  { onClick: handleShare, icon: <Share2 className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />, label: 'Share', hover: 'hover:bg-primary/20' },
+                ].map(({ onClick, icon, extra, label, hover }) => (
+                  <button key={label} onClick={onClick} className="relative flex flex-col items-center gap-1 group" title={label}>
+                    <div className={clsx('relative w-11 h-11 flex items-center justify-center rounded-full bg-white/5 transition-colors', hover)}>
+                      {icon}{extra}
+                    </div>
+                    <span className="text-[10px] text-muted-foreground">{label}</span>
+                  </button>
+                ))}
+              </div>
 
-            {/* ── Volume ── */}
-            <div className="flex items-center gap-3 w-full max-w-xs mb-8">
-              <Volume2 className="w-4 h-4 text-muted-foreground shrink-0" />
-              <input
-                type="range" min="0" max="1" step="0.01" value={localVolume}
-                onChange={handleVolume}
-                className="flex-1 h-1 rounded-full appearance-none cursor-pointer accent-primary bg-white/10"
-              />
-            </div>
-          </div>
+              {/* Progress bar */}
+              <div className="w-full max-w-[360px]">
+                <div className="relative w-full h-1.5 bg-white/10 rounded-full cursor-pointer group">
+                  <div className="h-full bg-primary rounded-full relative transition-all" style={{ width: `${progressPct}%` }}>
+                    <div className="absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rounded-full shadow opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </div>
+                  <input type="range" min="0" max={duration || 100} value={progress} onChange={handleSeek} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                </div>
+                <div className="flex justify-between text-[11px] text-muted-foreground mt-1.5 font-medium tabular-nums">
+                  <span>{fmt(progress)}</span>
+                  <span>{fmt(duration)}</span>
+                </div>
+              </div>
 
-          {/* ── Tabs ── */}
-          <div className="px-4 sticky top-0 bg-[#060d18]/90 backdrop-blur-md z-10">
-            <div className="flex border-b border-white/10">
-              {([
-                { id: 'upnext', label: 'Up Next', icon: ListMusic },
-                { id: 'lyrics', label: 'Lyrics', icon: FileText },
-                { id: 'related', label: 'Related', icon: Radio },
-              ] as const).map(({ id, label, icon: Icon }) => (
+              {/* Playback controls */}
+              <div className="flex items-center justify-between w-full max-w-[360px]">
+                <button className="p-2 text-muted-foreground hover:text-white transition-colors"><Shuffle className="w-5 h-5" /></button>
+                <button onClick={prev} aria-label="Previous" className="p-2 text-white hover:text-primary transition-colors"><SkipBack className="w-7 h-7 fill-current" /></button>
                 <button
-                  key={id}
-                  onClick={() => setActiveTab(id)}
-                  className={clsx(
-                    'flex items-center gap-1.5 px-4 py-3 text-sm font-medium border-b-2 transition-colors -mb-px',
-                    activeTab === id
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-muted-foreground hover:text-white',
-                  )}
+                  onClick={isPlaying ? pause : resume}
+                  aria-label={isLoading ? 'Loading' : isPlaying ? 'Pause' : 'Play'}
+                  className="w-16 h-16 flex items-center justify-center rounded-full bg-primary text-black hover:scale-105 active:scale-95 transition-transform shadow-lg shadow-primary/30"
                 >
-                  <Icon className="w-4 h-4" />
-                  {label}
+                  {isLoading ? <Loader2 className="w-7 h-7 animate-spin" /> : isPlaying ? <Pause className="w-7 h-7 fill-current" /> : <Play className="w-7 h-7 fill-current ml-1" />}
                 </button>
-              ))}
+                <button onClick={next} aria-label="Next" className="p-2 text-white hover:text-primary transition-colors"><SkipForward className="w-7 h-7 fill-current" /></button>
+                <button className="p-2 text-muted-foreground hover:text-white transition-colors"><Repeat className="w-5 h-5" /></button>
+              </div>
+
+              {/* Volume */}
+              <div className="flex items-center gap-3 w-full max-w-[360px] pb-2">
+                <Volume2 className="w-4 h-4 text-muted-foreground shrink-0" />
+                <input type="range" min="0" max="1" step="0.01" value={localVolume} onChange={handleVolume} className="flex-1 h-1 rounded-full appearance-none cursor-pointer accent-primary bg-white/10" />
+              </div>
+            </div>
+
+            {/* Mobile-only: tabs + content appear below controls in the same scroll */}
+            <div className="md:hidden">
+              {tabBar(false)}
+              <div className="px-4 py-4 pb-8">{tabContent}</div>
             </div>
           </div>
 
-          {/* ── Tab content ── */}
-          <div className="px-4 py-4 pb-8">
-            {activeTab === 'upnext' && (
-              <div className="space-y-1">
-                {upNext.length === 0 ? (
-                  <p className="text-muted-foreground text-sm text-center py-8">Queue is empty</p>
-                ) : (
-                  upNext.map((track) => (
-                    <TrackCard key={track.id} track={track} layout="horizontal" queue={queue} />
-                  ))
-                )}
-              </div>
-            )}
-
-            {activeTab === 'lyrics' && (
-              <div className="min-h-[200px]">
-                {lyricsLoading ? (
-                  <div className="flex justify-center py-12">
-                    <Loader2 className="w-7 h-7 text-primary animate-spin" />
-                  </div>
-                ) : instrumental ? (
-                  <div className="flex flex-col items-center py-12 text-center gap-3">
-                    <Radio className="w-10 h-10 text-primary opacity-60" />
-                    <p className="text-white/70 text-sm font-medium">This track is instrumental</p>
-                  </div>
-                ) : syncedLines && syncedLines.length > 0 ? (
-                  <KaraokeView lines={syncedLines} progress={progress} />
-                ) : plainLyrics ? (
-                  <pre className="whitespace-pre-wrap text-sm text-white/80 leading-7 font-sans px-1">
-                    {plainLyrics}
-                  </pre>
-                ) : (
-                  <div className="flex flex-col items-center py-12 text-center gap-3">
-                    <FileText className="w-10 h-10 text-muted-foreground opacity-40" />
-                    <p className="text-muted-foreground text-sm">Lyrics not available for this track</p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'related' && (
-              <div className="space-y-1">
-                {relatedTracks.length === 0 ? (
-                  <div className="flex justify-center py-12">
-                    <Loader2 className="w-7 h-7 text-primary animate-spin" />
-                  </div>
-                ) : (
-                  relatedTracks.map((track) => (
-                    <TrackCard key={track.id} track={track} layout="horizontal" queue={relatedTracks} />
-                  ))
-                )}
-              </div>
-            )}
+          {/* ── RIGHT PANEL — tabs + content (desktop only) ── */}
+          <div className="hidden md:flex flex-col flex-1 overflow-hidden">
+            {tabBar(false)}
+            <div className="flex-1 overflow-y-auto no-scrollbar px-4 py-4 pb-8">{tabContent}</div>
           </div>
         </div>
       </div>
