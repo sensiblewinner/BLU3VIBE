@@ -102,27 +102,35 @@ function KaraokeView({ lines, progress }: { lines: SyncedLine[]; progress: numbe
     <div
       ref={containerRef}
       className="overflow-y-auto no-scrollbar"
-      style={{ height: 'clamp(320px, 50vh, 520px)' }}
+      style={{ height: 'clamp(360px, 55vh, 580px)' }}
     >
-      <div className="space-y-3 py-8 px-2">
+      <div className="space-y-5 py-10 px-4">
         {lines.map((line, i) => {
           const dist = i - activeIdx;
           const isActive = dist === 0;
-          const isNear = Math.abs(dist) <= 1;
-          const opacity = isActive ? 1 : Math.max(0.15, 1 - Math.abs(dist) * 0.16);
+          const isClose = Math.abs(dist) === 1;
+          const isMid   = Math.abs(dist) === 2;
+          const opacity = isActive ? 1
+            : isClose ? 0.65
+            : isMid   ? 0.38
+            : Math.max(0.14, 0.28 - Math.abs(dist) * 0.04);
+          const scale = isActive ? 1.08 : isClose ? 1 : 0.94;
           return (
             <div
               key={i}
               ref={(el) => { lineRefs.current[i] = el; }}
               className={clsx(
-                'text-center leading-snug select-none transition-all duration-300',
+                'text-center leading-tight select-none',
+                'transition-all duration-500 ease-in-out',
                 isActive
-                  ? 'text-primary font-extrabold text-[1.35rem] scale-105'
-                  : isNear
-                    ? 'text-white font-semibold text-lg scale-100'
-                    : 'text-white/60 font-normal text-sm scale-95',
+                  ? 'text-primary font-black text-3xl'
+                  : isClose
+                    ? 'text-white font-bold text-xl'
+                    : isMid
+                      ? 'text-white/80 font-semibold text-lg'
+                      : 'text-white/50 font-medium text-base',
               )}
-              style={{ opacity, transformOrigin: 'center' }}
+              style={{ opacity, transform: `scale(${scale})`, transformOrigin: 'center' }}
             >
               {line.text}
             </div>
@@ -348,7 +356,7 @@ export function PlayerBar() {
           ) : syncedLines && syncedLines.length > 0 ? (
             <KaraokeView lines={syncedLines} progress={progress} />
           ) : plainLyrics ? (
-            <pre className="whitespace-pre-wrap text-sm text-white/80 leading-7 font-sans px-1">{plainLyrics}</pre>
+            <pre className="whitespace-pre-wrap text-base text-white/85 leading-8 font-sans font-semibold px-2 tracking-wide">{plainLyrics}</pre>
           ) : (
             <div className="flex flex-col items-center py-12 text-center gap-3">
               <FileText className="w-10 h-10 text-muted-foreground opacity-40" />
