@@ -268,16 +268,24 @@ export function PlayerBar() {
     try {
       const res = await downloadAudio({ url: `https://www.youtube.com/watch?v=${currentTrack.id}` });
       if (res.success && res.downloadUrl) {
+        // Detect extension from returned URL or mime type
+        const ext = res.downloadUrl.includes('.opus') ? 'opus'
+          : res.downloadUrl.includes('.webm') ? 'webm'
+          : res.downloadUrl.includes('.m4a') ? 'm4a'
+          : 'mp3';
+        const safeTitle = currentTrack.title.replace(/[^\w\s\-]/g, '').trim();
+        const filename = `${safeTitle}.${ext}`;
+        // Route through our own proxy so Content-Disposition works cross-origin
+        const proxyUrl = `/api/music/download/proxy?url=${encodeURIComponent(res.downloadUrl)}&filename=${encodeURIComponent(filename)}`;
         const a = document.createElement('a');
-        a.href = res.downloadUrl;
-        a.download = `${currentTrack.title}.mp3`;
-        a.target = '_blank';
+        a.href = proxyUrl;
+        a.download = filename;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         toast({ title: 'Download started', description: currentTrack.title });
       } else {
-        toast({ title: 'Download failed', description: 'Could not get link' });
+        toast({ title: 'Download failed', description: 'Could not get audio link' });
       }
     } catch {
       toast({ title: 'Download failed', description: 'An error occurred' });

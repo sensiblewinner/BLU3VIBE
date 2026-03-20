@@ -384,6 +384,47 @@ router.get("/music/download/audio", async (req, res) => {
   }
 });
 
+// ── Download proxy — serves external audio through our origin so a.download works ──
+router.get("/music/download/proxy", async (req, res) => {
+  const { url, filename } = req.query as { url?: string; filename?: string };
+  if (!url) { res.status(400).json({ error: "url required" }); return; }
+
+  try {
+    const upstream = await fetch(decodeURIComponent(url), {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)" },
+      signal: AbortSignal.timeout(30000),
+    });
+
+    if (!upstream.ok) {
+      res.status(502).json({ error: `Upstream ${upstream.status}` });
+      return;
+    }
+
+    const safeName = (filename || "audio.mp3").replace(/[^\w.\- ]/g, "_");
+    const ct = upstream.headers.get("Content-Type") || "audio/mpeg";
+    const cl = upstream.headers.get("Content-Length");
+
+    res.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
+    res.setHeader("Content-Type", ct);
+    res.setHeader("Cache-Control", "no-store");
+    if (cl) res.setHeader("Content-Length", cl);
+
+    if (!upstream.body) { res.status(502).end(); return; }
+    const reader = upstream.body.getReader();
+    const pump = async () => {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) { res.end(); break; }
+        if (!res.write(value)) await new Promise(r => res.once("drain", r));
+      }
+    };
+    await pump();
+  } catch (err) {
+    req.log.error(err, "Download proxy failed");
+    if (!res.headersSent) res.status(500).json({ error: "Download proxy failed" });
+  }
+});
+
 router.get("/music/download/video", async (req, res) => {
   const { url, videoId } = req.query as { url?: string; videoId?: string };
   const ytUrl = url || (videoId ? `https://www.youtube.com/watch?v=${videoId}` : null);

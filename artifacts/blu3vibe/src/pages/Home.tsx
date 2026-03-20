@@ -33,6 +33,13 @@ function isSingleTrack(track: { title: string }): boolean {
   return !MIX_PATTERN.test(track.title);
 }
 
+// Replace hqdefault (has letterbox bars) with sddefault (4:3, no bars) for square display
+function squareFriendlyThumb(url: string): string {
+  return url
+    .replace('/hqdefault.jpg', '/sddefault.jpg')
+    .replace('/hqdefault.webp', '/sddefault.jpg');
+}
+
 function SpeedDialCard({ track, queue }: { track: MusicTrack; queue: MusicTrack[] }) {
   const { playTrack, currentTrack, isPlaying, pause, resume } = usePlayerStore();
   const isCurrent = currentTrack?.id === track.id;
@@ -48,9 +55,9 @@ function SpeedDialCard({ track, queue }: { track: MusicTrack; queue: MusicTrack[
       className="relative aspect-square rounded-3xl overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <img
-        src={track.thumbnail}
+        src={squareFriendlyThumb(track.thumbnail)}
         alt={track.title}
-        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+        className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
       />
       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
       <div className={clsx(
