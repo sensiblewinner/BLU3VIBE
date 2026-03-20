@@ -334,48 +334,20 @@ router.get("/music/stream", async (req, res) => {
   }
 });
 
+// Legacy JSON endpoint (kept for API client compatibility — just returns URL)
 router.get("/music/download/audio", async (req, res) => {
-  const { url, videoId, title, artist } = req.query as {
-    url?: string; videoId?: string; title?: string; artist?: string;
-  };
+  const { url, videoId } = req.query as { url?: string; videoId?: string };
   const ytUrl = url || (videoId ? `https://www.youtube.com/watch?v=${videoId}` : null);
-  if (!ytUrl && !title) {
-    res.status(400).json({ success: false, error: "url, videoId, or title required" });
-    return;
-  }
-
+  if (!ytUrl) { res.status(400).json({ success: false, error: "url or videoId required" }); return; }
   try {
-    // Try to get a preview URL for direct download
-    if (title) {
-      const result = await getCachedAudioUrl(videoId || "dl_" + Date.now(), title, artist);
-      if (result) {
-        res.json({ success: true, downloadUrl: result.url, mimeType: result.mimeType });
-        return;
-      }
-    }
-
-    // Fallback to xcasper for actual YT download
-    if (ytUrl) {
-      const endpoints = [
-        `${XCASPER}/api/downloader/ytmp3`,
-        `${XCASPER}/api/downloader/yt-dl`,
-      ];
-      for (const ep of endpoints) {
-        try {
-          const data = await xcasperFetch(`${ep}?url=${encodeURIComponent(ytUrl)}`) as Record<string, unknown>;
-          if (!data.success) continue;
-          const downloads = (data.data as Record<string, unknown[]>)?.downloads as Array<{
-            url: string; ext: string; bitrate?: number;
-          }> | undefined;
-          if (downloads?.length) {
-            const pick = downloads.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
-            if (pick?.url) {
-              res.json({ success: true, downloadUrl: pick.url });
-              return;
-            }
-          }
-        } catch { continue; }
-      }
+    for (const ep of [`${XCASPER}/api/downloader/ytmp3`, `${XCASPER}/api/downloader/yt-dl`]) {
+      try {
+        const data = await xcasperFetch(`${ep}?url=${encodeURIComponent(ytUrl)}`) as Record<string, unknown>;
+        if (!data.success) continue;
+        const downloads = (data.data as Record<string, unknown[]>)?.downloads as Array<{ url: string; ext: string; bitrate?: number }> | undefined;
+        const pick = downloads?.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
+        if (pick?.url) { res.json({ success: true, downloadUrl: pick.url }); return; }
+      } catch { continue; }
     }
     res.json({ success: false, error: "No audio found" });
   } catch (err) {
@@ -384,44 +356,63 @@ router.get("/music/download/audio", async (req, res) => {
   }
 });
 
-// ── Download proxy — serves external audio through our origin so a.download works ──
-router.get("/music/download/proxy", async (req, res) => {
-  const { url, filename } = req.query as { url?: string; filename?: string };
-  if (!url) { res.status(400).json({ error: "url required" }); return; }
+// ── Combined: resolve xcasper URL AND stream bytes in one request (no expiry gap) ──
+router.get("/music/download/direct", async (req, res) => {
+  const { videoId, title } = req.query as { videoId?: string; title?: string };
+  if (!videoId) { res.status(400).send("videoId required"); return; }
 
+  const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  const safeName = ((title || videoId) + ".mp3")
+    .replace(/[^\w\s.\-]/g, "")
+    .replace(/\s+/g, "_")
+    .slice(0, 120);
+
+  let streamUrl: string | null = null;
+  let ext = "mp3";
+
+  // Try xcasper downloader endpoints
+  for (const ep of [`${XCASPER}/api/downloader/ytmp3`, `${XCASPER}/api/downloader/yt-dl`]) {
+    try {
+      const data = await xcasperFetch(`${ep}?url=${encodeURIComponent(ytUrl)}`) as Record<string, unknown>;
+      if (!data.success) continue;
+      const downloads = (data.data as Record<string, unknown[]>)?.downloads as Array<{
+        url: string; ext?: string; bitrate?: number;
+      }> | undefined;
+      const pick = downloads?.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
+      if (pick?.url) { streamUrl = pick.url; ext = pick.ext || "opus"; break; }
+    } catch { continue; }
+  }
+
+  if (!streamUrl) { res.status(502).send("Could not get audio"); return; }
+
+  // Immediately stream — URL is fresh, no second round-trip
   try {
-    const upstream = await fetch(decodeURIComponent(url), {
+    const upstream = await fetch(streamUrl, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)" },
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(90000),
     });
 
-    if (!upstream.ok) {
-      res.status(502).json({ error: `Upstream ${upstream.status}` });
-      return;
-    }
+    if (!upstream.ok) { res.status(502).send(`Upstream ${upstream.status}`); return; }
 
-    const safeName = (filename || "audio.mp3").replace(/[^\w.\- ]/g, "_");
+    const filename = safeName.replace(/\.mp3$/, `.${ext}`);
     const ct = upstream.headers.get("Content-Type") || "audio/mpeg";
     const cl = upstream.headers.get("Content-Length");
 
-    res.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("Content-Type", ct);
     res.setHeader("Cache-Control", "no-store");
     if (cl) res.setHeader("Content-Length", cl);
 
     if (!upstream.body) { res.status(502).end(); return; }
     const reader = upstream.body.getReader();
-    const pump = async () => {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) { res.end(); break; }
-        if (!res.write(value)) await new Promise(r => res.once("drain", r));
-      }
-    };
-    await pump();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) { res.end(); break; }
+      if (!res.write(value)) await new Promise(r => res.once("drain", r));
+    }
   } catch (err) {
-    req.log.error(err, "Download proxy failed");
-    if (!res.headersSent) res.status(500).json({ error: "Download proxy failed" });
+    req.log.error(err, "Direct stream failed");
+    if (!res.headersSent) res.status(500).send("Stream error");
   }
 });
 

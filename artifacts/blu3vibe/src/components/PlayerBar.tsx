@@ -268,38 +268,21 @@ export function PlayerBar() {
     if (isSaved(currentTrack!.id)) toggleSaveTrack(currentTrack!);
   };
 
-  const handleDownload = async (e: React.MouseEvent) => {
+  const handleDownload = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!currentTrack || isDownloading) return;
-    setIsDownloading(true);
-    toast({ title: 'Preparing download…', description: currentTrack.title });
-    try {
-      const res = await downloadAudio({ url: `https://www.youtube.com/watch?v=${currentTrack.id}` });
-      if (res.success && res.downloadUrl) {
-        // Detect extension from returned URL or mime type
-        const ext = res.downloadUrl.includes('.opus') ? 'opus'
-          : res.downloadUrl.includes('.webm') ? 'webm'
-          : res.downloadUrl.includes('.m4a') ? 'm4a'
-          : 'mp3';
-        const safeTitle = currentTrack.title.replace(/[^\w\s\-]/g, '').trim();
-        const filename = `${safeTitle}.${ext}`;
-        // Route through our own proxy so Content-Disposition works cross-origin
-        const proxyUrl = `/api/music/download/proxy?url=${encodeURIComponent(res.downloadUrl)}&filename=${encodeURIComponent(filename)}`;
-        const a = document.createElement('a');
-        a.href = proxyUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        toast({ title: 'Download started', description: currentTrack.title });
-      } else {
-        toast({ title: 'Download failed', description: 'Could not get audio link' });
-      }
-    } catch {
-      toast({ title: 'Download failed', description: 'An error occurred' });
-    } finally {
-      setIsDownloading(false);
-    }
+    // /music/download/direct resolves the xcasper URL and streams bytes
+    // in a single server-side request — no expiry gap possible
+    const params = new URLSearchParams({
+      videoId: currentTrack.id,
+      title: currentTrack.title,
+    });
+    const a = document.createElement('a');
+    a.href = `/api/music/download/direct?${params}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    toast({ title: 'Download started', description: currentTrack.title });
   };
 
   const handleShare = () => {
