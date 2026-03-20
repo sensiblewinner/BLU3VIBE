@@ -74,11 +74,11 @@ export default function SearchPage() {
     { query: { enabled: !!q } },
   );
 
-  // Secondary playlist search — only for category pages
-  const playlistQuery = isCategory ? `${genreLabel} playlist mix` : '';
+  // Secondary playlist search — always fetch when there's a query
+  const playlistQuery = isCategory ? `${genreLabel} playlist mix` : q ? `${q} playlist` : '';
   const { data: playlistData, isLoading: playlistLoading } = useSearchMusic(
     { q: playlistQuery },
-    { query: { enabled: isCategory && !!playlistQuery } },
+    { query: { enabled: !!playlistQuery } },
   );
 
   const songs = songsData?.items ?? [];
@@ -86,7 +86,7 @@ export default function SearchPage() {
 
   // Derive unique artists from song channelTitles
   const artists = useMemo(() => {
-    if (!isCategory || !songs.length) return [];
+    if (!songs.length) return [];
     const seen = new Set<string>();
     const result: string[] = [];
     for (const t of songs) {
@@ -101,15 +101,15 @@ export default function SearchPage() {
       }
     }
     return result.slice(0, 10);
-  }, [songs, isCategory]);
+  }, [songs]);
 
-  const isLoading = songsLoading || (isCategory && playlistLoading);
+  const isLoading = songsLoading || playlistLoading;
 
   // ── Generic keyword search layout ─────────────────────────────────────────
   if (!isCategory) {
     return (
       <Layout>
-        <div className="space-y-6">
+        <div className="space-y-8">
           <h2 className="text-2xl font-bold">
             {q ? `Results for "${q}"` : 'Search'}
           </h2>
@@ -120,22 +120,63 @@ export default function SearchPage() {
             </div>
           )}
 
-          {songsLoading && (
+          {isLoading && (
             <div className="flex justify-center py-20">
               <Loader2 className="w-8 h-8 animate-spin text-primary" />
             </div>
           )}
 
-          {songs.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {songs.map(track => (
-                <TrackCard key={track.id} track={track} layout="horizontal" queue={songs} />
-              ))}
-            </div>
-          )}
+          {!isLoading && q && (
+            <>
+              {/* Artists */}
+              {artists.length > 0 && (
+                <section>
+                  <div className="flex items-center gap-2 mb-4">
+                    <Users className="w-4 h-4 text-primary" />
+                    <h3 className="text-xl font-bold">Artists</h3>
+                  </div>
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
+                    {artists.map(name => (
+                      <ArtistCard key={name} name={name} tracks={songs} />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-          {!songsLoading && q && songs.length === 0 && (
-            <div className="text-center py-20 text-muted-foreground">No tracks found.</div>
+              {/* Songs */}
+              {songs.length > 0 && (
+                <section>
+                  <div className="flex items-center gap-2 mb-4">
+                    <Music2 className="w-4 h-4 text-primary" />
+                    <h3 className="text-xl font-bold">Songs</h3>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {songs.map(track => (
+                      <TrackCard key={track.id} track={track} layout="horizontal" queue={songs} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Playlists */}
+              {playlistTracks.length > 0 && (
+                <section>
+                  <div className="flex items-center gap-2 mb-4">
+                    <ListMusic className="w-4 h-4 text-primary" />
+                    <h3 className="text-xl font-bold">Playlists & Mixes</h3>
+                  </div>
+                  <div className="flex gap-4 overflow-x-auto no-scrollbar pb-4">
+                    {playlistTracks.map(track => (
+                      <PlaylistCard key={track.id} track={track} queue={playlistTracks} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {songs.length === 0 && playlistTracks.length === 0 && (
+                <div className="text-center py-20 text-muted-foreground">No tracks found.</div>
+              )}
+            </>
           )}
         </div>
       </Layout>

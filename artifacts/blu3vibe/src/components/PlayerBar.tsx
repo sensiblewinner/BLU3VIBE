@@ -62,37 +62,73 @@ function parseLRC(lrc: string): SyncedLine[] {
 }
 
 function KaraokeView({ lines, progress }: { lines: SyncedLine[]; progress: number }) {
-  const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const prevIdxRef = useRef(-1);
+
   const activeIdx = lines.reduce<number>((best, line, i) => (line.time <= progress ? i : best), -1);
 
   useEffect(() => {
-    lineRefs.current[activeIdx]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (activeIdx === prevIdxRef.current) return;
+    prevIdxRef.current = activeIdx;
+
+    const container = containerRef.current;
+    const activeLine = lineRefs.current[activeIdx];
+    if (!container || !activeLine || activeIdx < 0) return;
+
+    const containerCenter = container.clientHeight / 2;
+    const lineCenter = activeLine.offsetTop + activeLine.clientHeight / 2;
+    const targetScroll = lineCenter - containerCenter;
+
+    // Smooth scroll manually so it's contained within the lyrics box
+    const start = container.scrollTop;
+    const delta = targetScroll - start;
+    const duration = 380;
+    const startTime = performance.now();
+
+    const ease = (t: number) => t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(elapsed / duration, 1);
+      container.scrollTop = start + delta * ease(t);
+      if (t < 1) requestAnimationFrame(step);
+    };
+
+    requestAnimationFrame(step);
   }, [activeIdx]);
 
   return (
-    <div className="space-y-3 py-6 px-2">
-      {lines.map((line, i) => {
-        const dist = i - activeIdx;
-        const isActive = dist === 0;
-        const opacity = isActive ? 1 : Math.max(0.18, 1 - Math.abs(dist) * 0.18);
-        return (
-          <p
-            key={i}
-            ref={(el) => { lineRefs.current[i] = el; }}
-            className={clsx(
-              'text-center leading-snug transition-all duration-500 select-none',
-              isActive
-                ? 'text-primary font-extrabold text-2xl'
-                : Math.abs(dist) <= 1
-                  ? 'text-white font-semibold text-lg'
-                  : 'text-white/70 font-normal text-sm',
-            )}
-            style={{ opacity }}
-          >
-            {line.text}
-          </p>
-        );
-      })}
+    <div
+      ref={containerRef}
+      className="overflow-y-auto no-scrollbar"
+      style={{ height: 'clamp(320px, 50vh, 520px)' }}
+    >
+      <div className="space-y-3 py-8 px-2">
+        {lines.map((line, i) => {
+          const dist = i - activeIdx;
+          const isActive = dist === 0;
+          const isNear = Math.abs(dist) <= 1;
+          const opacity = isActive ? 1 : Math.max(0.15, 1 - Math.abs(dist) * 0.16);
+          return (
+            <div
+              key={i}
+              ref={(el) => { lineRefs.current[i] = el; }}
+              className={clsx(
+                'text-center leading-snug select-none transition-all duration-300',
+                isActive
+                  ? 'text-primary font-extrabold text-[1.35rem] scale-105'
+                  : isNear
+                    ? 'text-white font-semibold text-lg scale-100'
+                    : 'text-white/60 font-normal text-sm scale-95',
+              )}
+              style={{ opacity, transformOrigin: 'center' }}
+            >
+              {line.text}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

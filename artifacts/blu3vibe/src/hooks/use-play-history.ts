@@ -46,22 +46,60 @@ export function getMostPlayed(limit = 9): MusicTrack[] {
     .slice(0, limit);
 }
 
+function getSavedTracks(): MusicTrack[] {
+  try {
+    return JSON.parse(localStorage.getItem('blu3vibe_saved') ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+// Builds a deduped list: liked tracks first, then most-played, then recent
+export function getSpeedDialSuggestions(limit = 9): MusicTrack[] {
+  const saved = getSavedTracks();
+  const recent = getRecentlyPlayed();
+  const counts = getPlayCounts();
+  const mostPlayed = [...recent].sort((a, b) => (counts[b.id] ?? 0) - (counts[a.id] ?? 0));
+
+  const seen = new Set<string>();
+  const result: MusicTrack[] = [];
+
+  const add = (track: MusicTrack) => {
+    if (!seen.has(track.id) && result.length < limit) {
+      seen.add(track.id);
+      result.push(track);
+    }
+  };
+
+  saved.forEach(add);
+  mostPlayed.forEach(add);
+  recent.forEach(add);
+
+  return result;
+}
+
 // ── React hook ────────────────────────────────────────────────────────────────
 
 export function usePlayHistory() {
   const [recentlyPlayed, setRecentlyPlayed] = useState<MusicTrack[]>([]);
   const [mostPlayed, setMostPlayed] = useState<MusicTrack[]>([]);
+  const [speedDialSuggestions, setSpeedDialSuggestions] = useState<MusicTrack[]>([]);
 
   const reload = useCallback(() => {
     setRecentlyPlayed(getRecentlyPlayed().slice(0, 20));
     setMostPlayed(getMostPlayed(9));
+    setSpeedDialSuggestions(getSpeedDialSuggestions(9));
   }, []);
 
   useEffect(() => {
     reload();
     window.addEventListener('blu3vibe:history', reload);
-    return () => window.removeEventListener('blu3vibe:history', reload);
+    window.addEventListener('blu3vibe:library', reload);
+    return () => {
+      window.removeEventListener('blu3vibe:history', reload);
+      window.removeEventListener('blu3vibe:library', reload);
+    };
   }, [reload]);
 
-  return { recentlyPlayed, mostPlayed };
+  return { recentlyPlayed, mostPlayed, speedDialSuggestions };
 }

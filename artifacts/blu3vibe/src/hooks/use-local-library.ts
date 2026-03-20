@@ -26,6 +26,7 @@ export function useLocalLibrary() {
         : [...prev, track];
       
       localStorage.setItem('blu3vibe_saved', JSON.stringify(newTracks));
+      window.dispatchEvent(new Event('blu3vibe:library'));
       return newTracks;
     });
   };

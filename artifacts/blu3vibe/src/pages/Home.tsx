@@ -79,34 +79,38 @@ export default function Home() {
   const [spinning, setSpinning] = useState(false);
 
   // Personal listening history
-  const { recentlyPlayed, mostPlayed } = usePlayHistory();
+  const { recentlyPlayed, speedDialSuggestions } = usePlayHistory();
   const hasHistory = recentlyPlayed.length > 0;
-  const hasMostPlayed = mostPlayed.length >= 4;
+  const hasPersonalDial = speedDialSuggestions.filter(isSingleTrack).length > 0;
 
   // Fallback data when user has no history yet
   const { data: trendingData, isLoading: trendingLoading } = useGetTrending({ country: 'US' });
   const { data: topPicksData, isLoading: topPicksLoading } = useSearchMusic({ q: 'top hits 2025' });
   const { data: dialData, isLoading: dialLoading, refetch: refetchDial } = useSearchMusic(
     { q: SPEED_DIAL_QUERIES[queryIdx] },
-    { query: { enabled: !hasMostPlayed } }   // skip fetch if user has personal data
+    { query: { enabled: !hasPersonalDial } }
   );
 
   const trendingTracks = trendingData?.items || [];
   const fallbackTopPicks = topPicksData?.items || [];
-  const fallbackDial = (dialData?.items || fallbackTopPicks)
-    .filter(isSingleTrack)
-    .slice(0, 9);
+
+  // Fallback dial from API, filtered to singles
+  const fallbackDialRaw = (dialData?.items || fallbackTopPicks).filter(isSingleTrack);
 
   // Top Picks: recently played (newest first) when available, else fallback
   const topPicksTracks = hasHistory ? recentlyPlayed : fallbackTopPicks;
   const topPicksIsPersonal = hasHistory;
 
-  // Speed Dial: most-played singles when enough data, else fallback generic
-  const speedDial = hasMostPlayed
-    ? mostPlayed.filter(isSingleTrack).slice(0, 9)
-    : fallbackDial;
-  const dialIsPersonal = hasMostPlayed;
-  const isDialLoading = !hasMostPlayed && (dialLoading || topPicksLoading);
+  // Speed Dial: personal suggestions (liked + played) padded with API fallback up to 9
+  const personalFiltered = speedDialSuggestions.filter(isSingleTrack);
+  const padded = [...personalFiltered];
+  for (const t of fallbackDialRaw) {
+    if (padded.length >= 9) break;
+    if (!padded.find(p => p.id === t.id)) padded.push(t);
+  }
+  const speedDial = hasPersonalDial ? padded.slice(0, 9) : fallbackDialRaw.slice(0, 9);
+  const dialIsPersonal = hasPersonalDial;
+  const isDialLoading = !hasPersonalDial && (dialLoading || topPicksLoading);
 
   const handleRefresh = () => {
     if (dialIsPersonal) return; // personal data — nothing to rotate
