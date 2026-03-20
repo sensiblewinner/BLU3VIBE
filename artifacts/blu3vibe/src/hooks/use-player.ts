@@ -125,6 +125,68 @@ window.onYouTubeIframeAPIReady = () => {
   if (!ytInitStarted) initYTPlayer();
 };
 
+// ── Media Session API ─────────────────────────────────────────────────────────
+
+let mediaSessionReady = false;
+
+function setupMediaSessionHandlers() {
+  if (mediaSessionReady || !('mediaSession' in navigator)) return;
+  mediaSessionReady = true;
+
+  const ms = navigator.mediaSession;
+
+  ms.setActionHandler('play', () => {
+    usePlayerStore.getState().resume();
+  });
+  ms.setActionHandler('pause', () => {
+    usePlayerStore.getState().pause();
+  });
+  ms.setActionHandler('stop', () => {
+    usePlayerStore.getState().pause();
+  });
+  ms.setActionHandler('nexttrack', () => {
+    usePlayerStore.getState().next();
+  });
+  ms.setActionHandler('previoustrack', () => {
+    usePlayerStore.getState().prev();
+  });
+  ms.setActionHandler('seekto', (details) => {
+    if (details.seekTime != null) usePlayerStore.getState().seek(details.seekTime);
+  });
+}
+
+function syncMediaSessionTrack(track: import('@workspace/api-client-react').MusicTrack) {
+  if (!('mediaSession' in navigator)) return;
+  setupMediaSessionHandlers();
+
+  const thumb = track.thumbnail;
+  const sizes = ['96x96', '128x128', '192x192', '256x256', '384x384', '512x512'];
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title:  track.title,
+    artist: track.channelTitle,
+    album:  'BLU3VIBE',
+    artwork: sizes.map((sz) => ({
+      src:   thumb,
+      sizes: sz,
+      type:  'image/jpeg',
+    })),
+  });
+}
+
+function syncMediaSessionState(playing: boolean, progress: number, duration: number) {
+  if (!('mediaSession' in navigator)) return;
+  navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+  if (duration > 0) {
+    try {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: Math.min(progress, duration),
+      });
+    } catch { /* some browsers don't support setPositionState */ }
+  }
+}
+
 // ── YT state handler ──────────────────────────────────────────────────────────
 
 function handleYTStateChange(state: number) {
@@ -132,15 +194,19 @@ function handleYTStateChange(state: number) {
 
   if (state === YT_PLAYING) {
     // Record only on first PLAYING transition for each new track (not resume)
-    const { currentTrack } = usePlayerStore.getState();
+    const { currentTrack, progress, duration } = usePlayerStore.getState();
     if (currentTrack && currentTrack.id !== lastRecordedId) {
       lastRecordedId = currentTrack.id;
       recordPlay(currentTrack);
+      syncMediaSessionTrack(currentTrack);
     }
     usePlayerStore.setState({ isPlaying: true, isLoading: false, error: null });
+    syncMediaSessionState(true, progress, duration);
     startProgressPolling();
   } else if (state === YT_PAUSED) {
     usePlayerStore.setState({ isPlaying: false, isLoading: false });
+    const { progress, duration } = usePlayerStore.getState();
+    syncMediaSessionState(false, progress, duration);
     stopProgressPolling();
   } else if (state === YT_ENDED) {
     stopProgressPolling();
@@ -151,6 +217,7 @@ function handleYTStateChange(state: number) {
   }
 }
 
+let positionSyncTick = 0;
 function startProgressPolling() {
   stopProgressPolling();
   progressInterval = setInterval(() => {
@@ -158,10 +225,13 @@ function startProgressPolling() {
     try {
       const ct = ytPlayer.getCurrentTime();
       const dur = ytPlayer.getDuration();
-      usePlayerStore.setState({
-        progress: isFinite(ct)  ? ct  : 0,
-        duration: isFinite(dur) && dur > 0 ? dur : 0,
-      });
+      const progress = isFinite(ct)  ? ct  : 0;
+      const duration = isFinite(dur) && dur > 0 ? dur : 0;
+      usePlayerStore.setState({ progress, duration });
+      // Sync position to lock screen every ~10s (every 20th tick at 500ms)
+      if (++positionSyncTick % 20 === 0) {
+        syncMediaSessionState(true, progress, duration);
+      }
     } catch { /* player may not be settled */ }
   }, 500);
 }
@@ -222,8 +292,10 @@ export function playWithDeezer(track: MusicTrack) {
       if (track.id !== lastRecordedId) {
         lastRecordedId = track.id;
         recordPlay(track);
+        syncMediaSessionTrack(track);
       }
       usePlayerStore.setState({ isLoading: false, isPlaying: true, error: null });
+      syncMediaSessionState(true, audio.currentTime, isNaN(audio.duration) ? 0 : audio.duration);
     }).catch((err: DOMException) => {
       if (err?.name === 'AbortError') return;
       console.error('[BLU3VIBE] Deezer play error:', err?.name, err?.message);
@@ -241,19 +313,35 @@ export function playWithDeezer(track: MusicTrack) {
   }
 
   // Wire Deezer audio events for progress
+  let deezerPosTick = 0;
   const onTime = () => {
-    usePlayerStore.setState({
-      progress: isNaN(audio.currentTime) ? 0 : audio.currentTime,
-      duration: isNaN(audio.duration) ? 0 : audio.duration,
-    });
+    const progress = isNaN(audio.currentTime) ? 0 : audio.currentTime;
+    const duration = isNaN(audio.duration)    ? 0 : audio.duration;
+    usePlayerStore.setState({ progress, duration });
+    // Sync position to lock screen every ~5s (every 10th timeupdate ~500ms apart)
+    if (++deezerPosTick % 10 === 0) {
+      syncMediaSessionState(true, progress, duration);
+    }
   };
   const onEnded = () => {
     usePlayerStore.getState().next();
   };
+  const onPause = () => {
+    const { progress, duration } = usePlayerStore.getState();
+    syncMediaSessionState(false, progress, duration);
+  };
+  const onPlay = () => {
+    const { progress, duration } = usePlayerStore.getState();
+    syncMediaSessionState(true, progress, duration);
+  };
   audio.removeEventListener('timeupdate', onTime);
   audio.removeEventListener('ended', onEnded);
+  audio.removeEventListener('pause', onPause);
+  audio.removeEventListener('play', onPlay);
   audio.addEventListener('timeupdate', onTime);
   audio.addEventListener('ended', onEnded);
+  audio.addEventListener('pause', onPause);
+  audio.addEventListener('play', onPlay);
 }
 
 // ── Player Store ──────────────────────────────────────────────────────────────
@@ -317,6 +405,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       ...(queue ? { queue } : {}),
     });
 
+    // Update lock screen metadata immediately so artwork shows during buffering
+    syncMediaSessionTrack(track);
+
     // Try YouTube IFrame player first
     waitForYT(() => {
       if (!ytPlayer) {
@@ -355,6 +446,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     ytPlayer?.pauseVideo();
     audio.pause();
     set({ isPlaying: false });
+    const { progress, duration } = get();
+    syncMediaSessionState(false, progress, duration);
   },
 
   resume: () => {
@@ -362,6 +455,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       ytPlayer.playVideo();
     } else {
       audio.play().catch(() => {});
+    }
+    const { currentTrack, progress, duration } = get();
+    if (currentTrack) {
+      syncMediaSessionTrack(currentTrack);
+      syncMediaSessionState(true, progress, duration);
     }
   },
 
