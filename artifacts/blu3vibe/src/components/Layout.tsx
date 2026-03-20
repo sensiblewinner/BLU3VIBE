@@ -1,7 +1,8 @@
 import { ReactNode } from 'react';
 import { BottomNav } from './BottomNav';
 import { PlayerBar } from './PlayerBar';
-import { Search } from 'lucide-react';
+import { Sidebar } from './Sidebar';
+import { Search, Mic2 } from 'lucide-react';
 import { useLocation } from 'wouter';
 
 interface LayoutProps {
@@ -19,31 +20,39 @@ export function Layout({ children, showSearch = true }: LayoutProps) {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-[140px]">
-      {showSearch && (
-        <header className="sticky top-0 z-30 bg-background/80 backdrop-blur-xl border-b border-white/5 py-4 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-7xl mx-auto flex items-center gap-4">
-            <div className="flex items-center gap-2">
+    <div className="min-h-screen bg-[#0f0f0f] text-foreground flex flex-col md:flex-row">
+      <Sidebar />
+      
+      <div className="flex-1 flex flex-col min-w-0 md:ml-[72px] lg:ml-[240px] pb-[130px] md:pb-[90px]">
+        {showSearch && (
+          <header className="sticky top-0 z-30 bg-[#0f0f0f]/95 backdrop-blur-sm px-4 py-3 flex items-center justify-between gap-4 h-16 md:h-20">
+            <div className="flex items-center gap-2 md:hidden">
               <img src={`${import.meta.env.BASE_URL}images/logo-mark.png`} alt="BLU3VIBE" className="w-8 h-8 object-contain" />
-              <h1 className="text-xl font-display font-bold neon-text hidden sm:block">BLU3VIBE</h1>
             </div>
             
-            <div className="flex-1 max-w-2xl ml-auto relative">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-              <input 
-                type="search" 
-                placeholder="Search songs, artists, albums..." 
-                onKeyDown={handleSearch}
-                className="w-full bg-input/50 border border-white/10 rounded-full py-3 pl-12 pr-4 focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all placeholder:text-muted-foreground text-sm font-medium"
-              />
+            <div className="flex-1 max-w-2xl mx-auto flex items-center gap-4">
+              <div className="relative w-full">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                <input 
+                  type="search" 
+                  placeholder="Search songs, artists, albums..." 
+                  onKeyDown={handleSearch}
+                  className="w-full bg-[#1f1f1f] border border-transparent rounded-full py-2.5 pl-12 pr-4 focus:outline-none focus:bg-[#2a2a2a] transition-colors placeholder:text-muted-foreground text-sm"
+                />
+              </div>
+              <button className="hidden sm:flex items-center justify-center w-10 h-10 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] shrink-0 transition-colors">
+                <Mic2 className="w-5 h-5 text-white" />
+              </button>
             </div>
-          </div>
-        </header>
-      )}
+            
+            <div className="w-8 md:hidden" />
+          </header>
+        )}
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {children}
-      </main>
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 w-full max-w-[1600px] mx-auto">
+          {children}
+        </main>
+      </div>
 
       <PlayerBar />
       <BottomNav />

@@ -1,71 +1,66 @@
 import { Layout } from '@/components/Layout';
 import { TrackCard } from '@/components/TrackCard';
 import { useGetTrending, useSearchMusic } from '@workspace/api-client-react';
-import { Sparkles, Zap, Flame, Loader2 } from 'lucide-react';
-import { Link } from 'wouter';
+import { Loader2 } from 'lucide-react';
 
+const FILTER_CHIPS = ['All', 'Songs', 'Playlists', 'Albums', 'Artists'];
 const GENRES = ['Pop', 'Hip-Hop', 'R&B', 'Electronic', 'Rock', 'Jazz', 'Lo-Fi', 'Afrobeats', 'Latin', 'K-Pop'];
 
 export default function Home() {
-  // Use trending for the main sections
   const { data: trendingData, isLoading: trendingLoading } = useGetTrending({ country: 'US' });
-  
-  // Use a generic search to populate "Top Picks" to vary the content
   const { data: topPicksData, isLoading: topPicksLoading } = useSearchMusic({ q: 'top hits 2024' });
 
   const trendingTracks = trendingData?.items || [];
   const topPicksTracks = topPicksData?.items || [];
   
-  // Speed Dial (just take first few of top picks)
-  const speedDial = topPicksTracks.slice(0, 4);
+  const quickPicks = topPicksTracks.slice(0, 16);
 
   return (
     <Layout>
-      <div className="space-y-12">
+      <div className="space-y-10">
         
-        {/* Speed Dial Section */}
+        {/* Top Filters */}
         <section>
-          <div className="flex items-center gap-2 mb-6">
-            <Zap className="w-5 h-5 text-accent" />
-            <h2 className="text-2xl font-bold">Speed Dial</h2>
+          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
+            {FILTER_CHIPS.map((chip, i) => (
+              <button 
+                key={chip} 
+                className={`px-4 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+                  i === 0 ? 'bg-white text-black' : 'bg-white/10 hover:bg-white/20 text-white'
+                }`}
+              >
+                {chip}
+              </button>
+            ))}
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        </section>
+
+        {/* Quick Picks / Speed Dial */}
+        <section>
+          <div className="mb-4">
+            <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">Start radio from a song</h2>
+            <h1 className="text-2xl font-bold">Quick picks</h1>
+          </div>
+          
+          <div className="grid grid-rows-4 grid-flow-col auto-cols-[85vw] sm:auto-cols-[300px] lg:auto-cols-[350px] gap-x-4 gap-y-2 overflow-x-auto pb-4 no-scrollbar">
             {topPicksLoading ? (
-              Array(4).fill(0).map((_, i) => <div key={i} className="h-20 bg-card rounded-2xl animate-pulse" />)
+              Array(16).fill(0).map((_, i) => <div key={i} className="h-[64px] bg-white/5 rounded-lg animate-pulse" />)
             ) : (
-              speedDial.map(track => (
-                <div key={track.id} className="relative overflow-hidden rounded-2xl aspect-[3/1] group cursor-pointer glass-panel-hover p-2 flex items-center gap-3">
-                  <img src={track.thumbnail} className="w-12 h-12 rounded-lg object-cover" alt="" />
-                  <p className="font-semibold text-sm truncate pr-2">{track.title}</p>
-                </div>
+              quickPicks.map(track => (
+                <TrackCard key={track.id} track={track} layout="horizontal" queue={quickPicks} />
               ))
             )}
           </div>
         </section>
 
-        {/* Categories / Genres */}
+        {/* Top Picks Shelf */}
         <section>
-          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-4">
-            {GENRES.map(genre => (
-              <Link 
-                key={genre} 
-                href={`/explore?genre=${genre}`}
-                className="px-6 py-2.5 rounded-full border border-white/10 bg-white/5 hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors whitespace-nowrap font-medium text-sm"
-              >
-                {genre}
-              </Link>
-            ))}
-          </div>
-        </section>
-
-        {/* Top Picks */}
-        <section>
-          <div className="flex items-center gap-2 mb-6">
-            <Sparkles className="w-5 h-5 text-primary" />
-            <h2 className="text-2xl font-bold">Top Picks for You</h2>
+          <div className="mb-4">
+            <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">For you</h2>
+            <h1 className="text-2xl font-bold">Top Picks</h1>
           </div>
           
-          <div className="flex overflow-x-auto no-scrollbar gap-6 pb-6 -mx-4 px-4 sm:mx-0 sm:px-0">
+          <div className="flex overflow-x-auto no-scrollbar gap-5 pb-4">
             {topPicksLoading ? (
                <div className="flex items-center justify-center w-full h-48"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
             ) : (
@@ -75,20 +70,36 @@ export default function Home() {
             )}
           </div>
         </section>
+        
+        {/* Genre Moods */}
+        <section>
+          <div className="mb-4">
+            <h1 className="text-2xl font-bold">Moods & genres</h1>
+          </div>
+          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
+            {GENRES.map(genre => (
+              <div 
+                key={genre} 
+                className="h-12 px-6 bg-white/10 hover:bg-white/20 border-l-4 border-primary rounded-md flex items-center cursor-pointer transition-colors whitespace-nowrap shrink-0 font-medium"
+              >
+                {genre}
+              </div>
+            ))}
+          </div>
+        </section>
 
         {/* Trending */}
         <section>
-          <div className="flex items-center gap-2 mb-6">
-            <Flame className="w-5 h-5 text-destructive" />
-            <h2 className="text-2xl font-bold">Trending Now</h2>
+          <div className="mb-4">
+            <h1 className="text-2xl font-bold">Trending Now</h1>
           </div>
           
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="flex overflow-x-auto no-scrollbar gap-5 pb-4">
             {trendingLoading ? (
-               <div className="col-span-full flex justify-center py-10"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
+               <div className="flex items-center justify-center w-full h-48"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
             ) : (
-               trendingTracks.map((track, idx) => (
-                 <TrackCard key={`trending-${track.id}`} track={track} rank={idx + 1} layout="horizontal" queue={trendingTracks} />
+               trendingTracks.map(track => (
+                 <TrackCard key={`trending-${track.id}`} track={track} queue={trendingTracks} />
                ))
             )}
           </div>

@@ -5,72 +5,72 @@
   --font-sans: 'Plus Jakarta Sans', sans-serif;
   --font-display: 'Syncopate', sans-serif;
 
-  --color-background: hsl(240 15% 4%);
-  --color-foreground: hsl(210 40% 98%);
+  --color-background: hsl(0 0% 6%);
+  --color-foreground: hsl(0 0% 100%);
   
-  --color-card: hsl(240 15% 8%);
-  --color-card-foreground: hsl(210 40% 98%);
+  --color-card: hsl(0 0% 12%);
+  --color-card-foreground: hsl(0 0% 100%);
   
-  --color-popover: hsl(240 15% 8%);
-  --color-popover-foreground: hsl(210 40% 98%);
+  --color-popover: hsl(0 0% 12%);
+  --color-popover-foreground: hsl(0 0% 100%);
   
-  --color-primary: hsl(190 100% 50%);
-  --color-primary-foreground: hsl(240 15% 4%);
+  --color-primary: hsl(348 100% 50%);
+  --color-primary-foreground: hsl(0 0% 100%);
   
-  --color-secondary: hsl(320 100% 50%);
-  --color-secondary-foreground: hsl(210 40% 98%);
+  --color-secondary: hsl(0 0% 16%);
+  --color-secondary-foreground: hsl(0 0% 100%);
   
-  --color-muted: hsl(240 15% 15%);
-  --color-muted-foreground: hsl(215 20% 65%);
+  --color-muted: hsl(0 0% 16%);
+  --color-muted-foreground: hsl(0 0% 67%);
   
-  --color-accent: hsl(280 100% 60%);
-  --color-accent-foreground: hsl(210 40% 98%);
+  --color-accent: hsl(0 0% 20%);
+  --color-accent-foreground: hsl(0 0% 100%);
   
-  --color-destructive: hsl(0 84% 60%);
-  --color-destructive-foreground: hsl(210 40% 98%);
+  --color-destructive: hsl(0 100% 50%);
+  --color-destructive-foreground: hsl(0 0% 100%);
   
-  --color-border: hsl(240 15% 15%);
-  --color-input: hsl(240 15% 15%);
-  --color-ring: hsl(190 100% 50%);
+  --color-border: hsl(0 0% 16%);
+  --color-input: hsl(0 0% 16%);
+  --color-ring: hsl(348 100% 50%);
   
-  --radius-xl: 1rem;
-  --radius-2xl: 1.5rem;
-  --radius-3xl: 2rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.5rem;
   
   --animate-pulse-fast: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   --animate-spin-slow: spin 8s linear infinite;
 }
 
 :root {
-  --background: 240 15% 4%;
-  --foreground: 210 40% 98%;
+  --background: 0 0% 6%;
+  --foreground: 0 0% 100%;
   
-  --card: 240 15% 8%;
-  --card-foreground: 210 40% 98%;
+  --card: 0 0% 12%;
+  --card-foreground: 0 0% 100%;
   
-  --popover: 240 15% 8%;
-  --popover-foreground: 210 40% 98%;
+  --popover: 0 0% 12%;
+  --popover-foreground: 0 0% 100%;
   
-  --primary: 190 100% 50%;
-  --primary-foreground: 240 15% 4%;
+  --primary: 348 100% 50%;
+  --primary-foreground: 0 0% 100%;
   
-  --secondary: 320 100% 50%;
-  --secondary-foreground: 210 40% 98%;
+  --secondary: 0 0% 16%;
+  --secondary-foreground: 0 0% 100%;
   
-  --muted: 240 15% 15%;
-  --muted-foreground: 215 20% 65%;
+  --muted: 0 0% 16%;
+  --muted-foreground: 0 0% 67%;
   
-  --accent: 280 100% 60%;
-  --accent-foreground: 210 40% 98%;
+  --accent: 0 0% 20%;
+  --accent-foreground: 0 0% 100%;
   
-  --destructive: 0 84% 60%;
-  --destructive-foreground: 210 40% 98%;
+  --destructive: 0 100% 50%;
+  --destructive-foreground: 0 0% 100%;
 
-  --border: 240 15% 15%;
-  --input: 240 15% 15%;
-  --ring: 190 100% 50%;
+  --border: 0 0% 16%;
+  --input: 0 0% 16%;
+  --ring: 348 100% 50%;
   
-  --radius: 0.75rem;
+  --radius: 0.5rem;
 }
 
 @layer base {
@@ -80,56 +80,31 @@
   
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    /* Add a subtle dark gradient mesh background */
-    background-image: 
-      radial-gradient(circle at 15% 50%, rgba(0, 255, 255, 0.03), transparent 25%),
-      radial-gradient(circle at 85% 30%, rgba(255, 0, 255, 0.04), transparent 25%);
-    background-attachment: fixed;
   }
 
   h1, h2, h3, h4, h5, h6 {
     @apply font-bold tracking-tight;
   }
-  
-  h1 {
-    @apply font-display tracking-normal uppercase;
-  }
 }
 
 @layer utilities {
-  .glass-panel {
-    @apply bg-card/60 backdrop-blur-xl border border-white/5 shadow-xl shadow-black/40;
-  }
-  
-  .glass-panel-hover {
-    @apply hover:bg-card/80 hover:border-white/10 hover:shadow-primary/10 transition-all duration-300;
-  }
-  
-  .neon-text {
-    @apply text-transparent bg-clip-text bg-gradient-to-r from-primary via-accent to-secondary drop-shadow-[0_0_8px_rgba(0,255,255,0.5)];
-  }
-  
-  .neon-border {
-    @apply border border-primary/50 shadow-[0_0_15px_rgba(0,255,255,0.3)];
-  }
-  
-  .neon-border-active {
-    @apply border-primary shadow-[0_0_20px_rgba(0,255,255,0.6)];
+  .yt-card {
+    @apply bg-transparent hover:bg-white/5 transition-colors duration-200 rounded-lg;
   }
 
-  /* Custom scrollbar for immersive feel */
+  /* Custom scrollbar */
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 8px;
+    height: 8px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply bg-white/10 rounded-full;
+    @apply bg-white/20;
   }
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-white/20;
+    @apply bg-white/30;
   }
   
   /* Hide scrollbar for horizontal scroll areas */
