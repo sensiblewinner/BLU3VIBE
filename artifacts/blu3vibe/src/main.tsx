@@ -3,21 +3,21 @@ import App from "./App";
 import "./index.css";
 
 const splashStart = Date.now();
-const MIN_SPLASH_MS = 1600; // let the loading bar animation finish
+const MIN_SPLASH_MS = 1400;
 
 const root = createRoot(document.getElementById("root")!);
 root.render(<App />);
 
-// Hide splash after React paints AND the minimum display time has elapsed
+// Dismiss the splash after React paints AND the minimum display time has elapsed.
+// Falls back to the inline <script> hard-timeout in index.html if this never runs.
 requestAnimationFrame(() => {
   requestAnimationFrame(() => {
     const elapsed = Date.now() - splashStart;
     const remaining = Math.max(0, MIN_SPLASH_MS - elapsed);
     setTimeout(() => {
-      const splash = document.getElementById("splash");
-      if (splash) {
-        splash.classList.add("hidden");
-        splash.addEventListener("transitionend", () => splash.remove(), { once: true });
+      // Use the shared helper defined in index.html (avoids class-name conflicts)
+      if (typeof (window as unknown as { __dismissSplash?: () => void }).__dismissSplash === 'function') {
+        (window as unknown as { __dismissSplash: () => void }).__dismissSplash();
       }
     }, remaining);
   });

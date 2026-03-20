@@ -22,9 +22,10 @@
         z-index: 9999;
         transition: opacity 0.55s ease, visibility 0.55s ease;
       }
-      #splash.hidden {
+      #splash.dismissed {
         opacity: 0;
         visibility: hidden;
+        pointer-events: none;
       }
       #splash img {
         width: 200px;
@@ -63,6 +64,17 @@
       <img src="/images/logo.png" alt="BLU3VIBE" />
       <div id="splash-bar"><div id="splash-bar-fill"></div></div>
     </div>
+    <script>
+      // Hard fallback: always dismiss splash after 4 s even if JS/React fails
+      function dismissSplash() {
+        var el = document.getElementById('splash');
+        if (!el) return;
+        el.classList.add('dismissed');
+        setTimeout(function() { if (el.parentNode) el.parentNode.removeChild(el); }, 650);
+      }
+      window.__dismissSplash = dismissSplash;
+      setTimeout(dismissSplash, 4000);
+    </script>
 
     <div id="root"></div>
     <div id="yt-player-container" style="position:fixed;bottom:-9999px;left:-9999px;width:1px;height:1px;overflow:hidden;pointer-events:none;opacity:0;" aria-hidden="true"></div>
