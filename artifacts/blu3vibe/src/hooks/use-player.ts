@@ -33,64 +33,96 @@ interface YTPlayer {
 declare global {
   interface Window {
     YT?: {
-      Player: new (element: string | HTMLElement, options: YTPlayerOptions) => YTPlayer;
+      Player: new (element: HTMLElement, options: YTPlayerOptions) => YTPlayer;
       PlayerState: { UNSTARTED: -1; ENDED: 0; PLAYING: 1; PAUSED: 2; BUFFERING: 3; CUED: 5 };
     };
     onYouTubeIframeAPIReady?: () => void;
   }
 }
 
+// YT.PlayerState constants
+const YT_PLAYING  = 1;
+const YT_PAUSED   = 2;
+const YT_ENDED    = 0;
+const YT_BUFFERING = 3;
+
 // ── Singleton YT player ───────────────────────────────────────────────────────
 
 let ytPlayer: YTPlayer | null = null;
 let ytReady = false;
+let ytInitStarted = false;
 let ytReadyCallbacks: Array<() => void> = [];
 let progressInterval: ReturnType<typeof setInterval> | null = null;
 
-function onYTReady() {
-  ytReady = true;
-  ytReadyCallbacks.forEach((fn) => fn());
-  ytReadyCallbacks = [];
-}
+function initYTPlayer() {
+  if (ytInitStarted) return;
+  if (!window.YT?.Player) return;
 
-// Called when the YT IFrame API script finishes loading
-window.onYouTubeIframeAPIReady = () => {
   const container = document.getElementById('yt-player-container');
-  if (!container || !window.YT) return;
+  if (!container) return;
 
+  ytInitStarted = true;
+
+  // Clean up any previous instance
+  container.innerHTML = '';
   const inner = document.createElement('div');
-  inner.id = 'yt-player';
   container.appendChild(inner);
 
-  ytPlayer = new window.YT.Player('yt-player', {
+  ytPlayer = new window.YT.Player(inner, {
     height: 1,
     width: 1,
     playerVars: {
-      autoplay: 0,
-      controls: 0,
-      disablekb: 1,
-      fs: 0,
-      iv_load_policy: 3,
-      modestbranding: 1,
-      playsinline: 1,
-      rel: 0,
+      autoplay:         0,
+      controls:         0,
+      disablekb:        1,
+      fs:               0,
+      iv_load_policy:   3,
+      modestbranding:   1,
+      playsinline:      1,
+      rel:              0,
+      enablejsapi:      1,
     },
     events: {
-      onReady: () => onYTReady(),
+      onReady: () => {
+        console.log('[BLU3VIBE] YT player ready');
+        ytReady = true;
+        const pending = [...ytReadyCallbacks];
+        ytReadyCallbacks = [];
+        pending.forEach((fn) => fn());
+      },
       onStateChange: (e) => handleYTStateChange(e.data),
       onError: (e) => {
-        console.error('[BLU3VIBE] YT player error:', e.data);
-        usePlayerStore.setState({ isLoading: false, isPlaying: false, error: 'Video unavailable' });
+        // Error codes: 2=invalid videoId, 5=HTML5 error, 100=not found,
+        // 101/150=embedding disabled by owner
+        console.warn('[BLU3VIBE] YT player error code:', e.data);
+        const { currentTrack } = usePlayerStore.getState();
+        if (currentTrack) {
+          // Fall back to Deezer for this track
+          playWithDeezer(currentTrack);
+        } else {
+          usePlayerStore.setState({ isLoading: false, isPlaying: false, error: 'Video unavailable' });
+        }
       },
     },
   });
+}
+
+// Poll for YT API — handles race conditions where the API loads before our module
+const ytPollInterval = setInterval(() => {
+  if (window.YT?.Player && !ytInitStarted) {
+    initYTPlayer();
+  }
+  if (ytInitStarted) {
+    clearInterval(ytPollInterval);
+  }
+}, 300);
+
+// Also hook the global callback (in case API fires after our module)
+window.onYouTubeIframeAPIReady = () => {
+  if (!ytInitStarted) initYTPlayer();
 };
 
-// YT.PlayerState constants
-const YT_PLAYING = 1;
-const YT_PAUSED = 2;
-const YT_ENDED = 0;
-const YT_BUFFERING = 3;
+// ── YT state handler ──────────────────────────────────────────────────────────
 
 function handleYTStateChange(state: number) {
   const store = usePlayerStore.getState();
@@ -118,12 +150,10 @@ function startProgressPolling() {
       const ct = ytPlayer.getCurrentTime();
       const dur = ytPlayer.getDuration();
       usePlayerStore.setState({
-        progress: isFinite(ct) ? ct : 0,
+        progress: isFinite(ct)  ? ct  : 0,
         duration: isFinite(dur) && dur > 0 ? dur : 0,
       });
-    } catch {
-      // player may not be ready
-    }
+    } catch { /* player may not be settled */ }
   }, 500);
 }
 
@@ -139,7 +169,78 @@ function waitForYT(fn: () => void) {
     fn();
   } else {
     ytReadyCallbacks.push(fn);
+    // Kick off initialization if it hasn't started yet
+    if (!ytInitStarted && window.YT?.Player) initYTPlayer();
   }
+}
+
+// ── Deezer fallback (Audio element) ──────────────────────────────────────────
+
+// Tiny silent WAV — plays instantly, used to unlock browser autoplay gate
+const SILENCE =
+  'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+
+const audio = new Audio();
+audio.preload = 'auto';
+let autoplayUnlocked = false;
+let deezerTimeoutId: ReturnType<typeof setTimeout> | null = null;
+
+function streamUrl(videoId: string, title?: string, artist?: string) {
+  const p = new URLSearchParams({ videoId });
+  if (title) p.set('title', title);
+  if (artist) p.set('artist', artist);
+  return `/api/music/stream?${p.toString()}`;
+}
+
+export function playWithDeezer(track: MusicTrack) {
+  // Cancel any pending YT timeout
+  if (deezerTimeoutId) { clearTimeout(deezerTimeoutId); deezerTimeoutId = null; }
+
+  stopProgressPolling();
+  audio.pause();
+
+  usePlayerStore.setState({ isLoading: true, error: null });
+  audio.volume = usePlayerStore.getState().volume;
+
+  const src = streamUrl(track.id, track.title, track.channelTitle);
+
+  const doPlay = () => {
+    audio.src = src;
+    audio.load();
+    const p = audio.play();
+    p.then(() => {
+      autoplayUnlocked = true;
+      usePlayerStore.setState({ isLoading: false, isPlaying: true, error: null });
+    }).catch((err: DOMException) => {
+      if (err?.name === 'AbortError') return;
+      console.error('[BLU3VIBE] Deezer play error:', err?.name, err?.message);
+      usePlayerStore.setState({ isLoading: false, isPlaying: false, error: 'Audio unavailable' });
+    });
+  };
+
+  if (!autoplayUnlocked) {
+    audio.src = SILENCE;
+    audio.play().then(() => { autoplayUnlocked = true; }).catch(() => {});
+    audio.pause();
+    doPlay();
+  } else {
+    doPlay();
+  }
+
+  // Wire Deezer audio events for progress
+  const onTime = () => {
+    usePlayerStore.setState({
+      progress: isNaN(audio.currentTime) ? 0 : audio.currentTime,
+      duration: isNaN(audio.duration) ? 0 : audio.duration,
+    });
+  };
+  const onEnded = () => {
+    usePlayerStore.getState().next();
+  };
+  audio.removeEventListener('timeupdate', onTime);
+  audio.removeEventListener('ended', onEnded);
+  audio.addEventListener('timeupdate', onTime);
+  audio.addEventListener('ended', onEnded);
 }
 
 // ── Player Store ──────────────────────────────────────────────────────────────
@@ -177,7 +278,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   error: null,
 
   playTrack: (track, queue) => {
+    // Stop any current playback
     stopProgressPolling();
+    audio.pause();
+    if (deezerTimeoutId) { clearTimeout(deezerTimeoutId); deezerTimeoutId = null; }
 
     set({
       currentTrack: track,
@@ -189,50 +293,83 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       ...(queue ? { queue } : {}),
     });
 
+    // Try YouTube IFrame player first
     waitForYT(() => {
-      if (!ytPlayer) return;
+      if (!ytPlayer) {
+        // YT player failed to init — go straight to Deezer
+        playWithDeezer(track);
+        return;
+      }
       const vol = Math.round(get().volume * 100);
       ytPlayer.setVolume(vol);
       ytPlayer.loadVideoById(track.id, 0);
+
+      // Safety timeout: if YT hasn't started playing in 6s, fall back to Deezer
+      deezerTimeoutId = setTimeout(() => {
+        const s = usePlayerStore.getState();
+        if (s.currentTrack?.id === track.id && s.isLoading && !s.isPlaying) {
+          console.warn('[BLU3VIBE] YT timeout — falling back to Deezer for', track.title);
+          ytPlayer?.pauseVideo();
+          playWithDeezer(track);
+        }
+      }, 6000);
     });
+
+    // If YT isn't ready within 5s at all, fall back to Deezer immediately
+    if (!ytReady) {
+      deezerTimeoutId = setTimeout(() => {
+        const s = usePlayerStore.getState();
+        if (s.currentTrack?.id === track.id && s.isLoading && !s.isPlaying) {
+          console.warn('[BLU3VIBE] YT not ready — falling back to Deezer for', track.title);
+          playWithDeezer(track);
+        }
+      }, 5000);
+    }
   },
 
   pause: () => {
     ytPlayer?.pauseVideo();
+    audio.pause();
     set({ isPlaying: false });
   },
 
   resume: () => {
-    ytPlayer?.playVideo();
+    if (ytReady && ytPlayer && get().currentTrack) {
+      ytPlayer.playVideo();
+    } else {
+      audio.play().catch(() => {});
+    }
   },
 
   next: () => {
     const { currentTrack, queue, playTrack } = get();
     if (!currentTrack || queue.length === 0) return;
     const idx = queue.findIndex((t) => t.id === currentTrack.id);
-    if (idx < queue.length - 1) playTrack(queue[idx + 1]);
-    else playTrack(queue[0]);
+    playTrack(idx < queue.length - 1 ? queue[idx + 1] : queue[0]);
   },
 
   prev: () => {
     const { currentTrack, queue, playTrack } = get();
     if (!currentTrack || queue.length === 0) return;
-    if (ytPlayer && ytPlayer.getCurrentTime() > 3) {
-      ytPlayer.seekTo(0, true);
+    const currentTime = ytReady && ytPlayer ? ytPlayer.getCurrentTime() : audio.currentTime;
+    if (currentTime > 3) {
+      if (ytReady && ytPlayer) ytPlayer.seekTo(0, true);
+      else audio.currentTime = 0;
       return;
     }
     const idx = queue.findIndex((t) => t.id === currentTrack.id);
-    if (idx > 0) playTrack(queue[idx - 1]);
-    else playTrack(queue[queue.length - 1]);
+    playTrack(idx > 0 ? queue[idx - 1] : queue[queue.length - 1]);
   },
 
   seek: (seconds) => {
-    ytPlayer?.seekTo(seconds, true);
+    if (ytReady && ytPlayer) ytPlayer.seekTo(seconds, true);
+    else audio.currentTime = seconds;
     set({ progress: seconds });
   },
 
   setVolume: (volume) => {
-    ytPlayer?.setVolume(Math.round(volume * 100));
+    if (ytPlayer) ytPlayer.setVolume(Math.round(volume * 100));
+    audio.volume = volume;
     set({ volume });
   },
 
