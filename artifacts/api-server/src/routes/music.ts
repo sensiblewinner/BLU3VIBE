@@ -465,26 +465,79 @@ router.get("/music/categories", (_req, res) => {
   res.json({ categories: CATEGORIES });
 });
 
+// Strip YouTube-specific noise from artist / title before querying lyrics APIs
+function cleanArtist(raw: string): string {
+  return raw
+    .replace(/\s*-\s*Topic\s*$/i, '')
+    .replace(/\s*VEVO\s*$/i, '')
+    .replace(/\s*Official\s*$/i, '')
+    .replace(/\s*Music\s*$/i, '')
+    .trim();
+}
+
+function cleanTitle(raw: string): string {
+  return raw
+    .replace(/\s*\(Official\s*(Video|Audio|Music\s*Video|Lyric\s*Video|Visualizer)?\)\s*/gi, '')
+    .replace(/\s*\[Official\s*(Video|Audio|Music\s*Video|Lyric\s*Video|Visualizer)?\]\s*/gi, '')
+    .replace(/\s*\(Lyrics?\s*(Video)?\)\s*/gi, '')
+    .replace(/\s*\[Lyrics?\s*(Video)?\]\s*/gi, '')
+    .replace(/\s*\(Audio\)\s*/gi, '')
+    .replace(/\s*\[Audio\]\s*/gi, '')
+    .replace(/\s*\|\s*.*$/, '')
+    .trim();
+}
+
 router.get("/music/lyrics", async (req, res) => {
-  const { artist, title } = req.query as { artist?: string; title?: string };
-  if (!artist || !title) {
+  const { artist: rawArtist, title: rawTitle } = req.query as { artist?: string; title?: string };
+  if (!rawArtist || !rawTitle) {
     res.status(400).json({ success: false, error: "artist and title are required" });
     return;
   }
+
+  const artist = cleanArtist(rawArtist);
+  const title = cleanTitle(rawTitle);
+
+  // ── 1. lrclib.net — synced (LRC) + plain lyrics, no key required ──────────
   try {
-    const lyricsRes = await fetch(
-      `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
-      { headers: { "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)" } }
+    const lrclibRes = await fetch(
+      `https://lrclib.net/api/get?artist_name=${encodeURIComponent(artist)}&track_name=${encodeURIComponent(title)}`,
+      { headers: { "User-Agent": "BLU3VIBE/1.0 (music-app)" }, signal: AbortSignal.timeout(6000) }
     );
-    const data = await lyricsRes.json() as Record<string, unknown>;
-    if (data.lyrics) {
-      res.json({ success: true, lyrics: data.lyrics });
-    } else {
-      res.json({ success: false, lyrics: null });
+    if (lrclibRes.ok) {
+      const data = await lrclibRes.json() as {
+        instrumental?: boolean;
+        plainLyrics?: string | null;
+        syncedLyrics?: string | null;
+      };
+      if (data.instrumental) {
+        res.json({ success: true, plainLyrics: null, syncedLyrics: null, instrumental: true });
+        return;
+      }
+      if (data.plainLyrics || data.syncedLyrics) {
+        res.json({
+          success: true,
+          plainLyrics: data.plainLyrics ?? null,
+          syncedLyrics: data.syncedLyrics ?? null,
+        });
+        return;
+      }
     }
-  } catch {
-    res.json({ success: false, lyrics: null });
-  }
+  } catch { /* fall through to next source */ }
+
+  // ── 2. lyrics.ovh — plain text fallback ──────────────────────────────────
+  try {
+    const ovhRes = await fetch(
+      `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
+      { headers: { "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)" }, signal: AbortSignal.timeout(5000) }
+    );
+    const data = await ovhRes.json() as Record<string, unknown>;
+    if (data.lyrics) {
+      res.json({ success: true, plainLyrics: data.lyrics as string, syncedLyrics: null });
+      return;
+    }
+  } catch { /* fall through */ }
+
+  res.json({ success: false, plainLyrics: null, syncedLyrics: null });
 });
 
 export default router;

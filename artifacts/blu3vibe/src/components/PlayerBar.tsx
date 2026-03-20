@@ -45,26 +45,84 @@ function LikeAnimation({ active }: { active: boolean }) {
   );
 }
 
+// ── LRC parser & karaoke view ────────────────────────────────────────────────
+
+interface SyncedLine { time: number; text: string; }
+
+function parseLRC(lrc: string): SyncedLine[] {
+  const lines: SyncedLine[] = [];
+  for (const raw of lrc.split('\n')) {
+    const m = raw.match(/^\[(\d{2}):(\d{2})\.(\d{2,3})\](.*)/);
+    if (!m) continue;
+    const time = parseInt(m[1]) * 60 + parseInt(m[2]) + parseInt(m[3]) / (m[3].length === 3 ? 1000 : 100);
+    const text = m[4].trim();
+    if (text) lines.push({ time, text });
+  }
+  return lines.sort((a, b) => a.time - b.time);
+}
+
+function KaraokeView({ lines, progress }: { lines: SyncedLine[]; progress: number }) {
+  const lineRefs = useRef<(HTMLParagraphElement | null)[]>([]);
+  const activeIdx = lines.reduce<number>((best, line, i) => (line.time <= progress ? i : best), -1);
+
+  useEffect(() => {
+    lineRefs.current[activeIdx]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [activeIdx]);
+
+  return (
+    <div className="space-y-3 py-6 px-2">
+      {lines.map((line, i) => {
+        const dist = i - activeIdx;
+        const isActive = dist === 0;
+        const opacity = isActive ? 1 : Math.max(0.18, 1 - Math.abs(dist) * 0.18);
+        return (
+          <p
+            key={i}
+            ref={(el) => { lineRefs.current[i] = el; }}
+            className={clsx(
+              'text-center leading-snug transition-all duration-500 select-none',
+              isActive
+                ? 'text-primary font-extrabold text-2xl'
+                : Math.abs(dist) <= 1
+                  ? 'text-white font-semibold text-lg'
+                  : 'text-white/70 font-normal text-sm',
+            )}
+            style={{ opacity }}
+          >
+            {line.text}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 // ── Lyrics fetcher ─────────────────────────────────────────────────────────
 function useLyrics(artist: string, title: string, enabled: boolean) {
-  const [lyrics, setLyrics] = useState<string | null>(null);
+  const [plainLyrics, setPlainLyrics] = useState<string | null>(null);
+  const [syncedLines, setSyncedLines] = useState<SyncedLine[] | null>(null);
+  const [instrumental, setInstrumental] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!enabled || !artist || !title) return;
-    setLyrics(null);
+    setPlainLyrics(null);
+    setSyncedLines(null);
+    setInstrumental(false);
     setLoading(true);
     const params = new URLSearchParams({ artist, title });
     fetch(`/api/music/lyrics?${params}`)
       .then((r) => r.json())
-      .then((d: { success: boolean; lyrics: string | null }) => {
-        setLyrics(d.success ? d.lyrics : null);
+      .then((d: { success: boolean; plainLyrics?: string | null; syncedLyrics?: string | null; instrumental?: boolean }) => {
+        if (d.instrumental) { setInstrumental(true); return; }
+        setPlainLyrics(d.plainLyrics ?? null);
+        setSyncedLines(d.syncedLyrics ? parseLRC(d.syncedLyrics) : null);
       })
-      .catch(() => setLyrics(null))
+      .catch(() => {})
       .finally(() => setLoading(false));
   }, [artist, title, enabled]);
 
-  return { lyrics, loading };
+  return { plainLyrics, syncedLines, instrumental, loading };
 }
 
 // ── Related tracks ─────────────────────────────────────────────────────────
@@ -98,7 +156,7 @@ export function PlayerBar() {
   const lyricsEnabled = expanded && activeTab === 'lyrics';
   const relatedEnabled = expanded && activeTab === 'related';
 
-  const { lyrics, loading: lyricsLoading } = useLyrics(
+  const { plainLyrics, syncedLines, instrumental, loading: lyricsLoading } = useLyrics(
     currentTrack?.channelTitle ?? '',
     currentTrack?.title ?? '',
     lyricsEnabled,
@@ -442,9 +500,16 @@ export function PlayerBar() {
                   <div className="flex justify-center py-12">
                     <Loader2 className="w-7 h-7 text-primary animate-spin" />
                   </div>
-                ) : lyrics ? (
-                  <pre className="whitespace-pre-wrap text-sm text-white/80 leading-7 font-sans">
-                    {lyrics}
+                ) : instrumental ? (
+                  <div className="flex flex-col items-center py-12 text-center gap-3">
+                    <Radio className="w-10 h-10 text-primary opacity-60" />
+                    <p className="text-white/70 text-sm font-medium">This track is instrumental</p>
+                  </div>
+                ) : syncedLines && syncedLines.length > 0 ? (
+                  <KaraokeView lines={syncedLines} progress={progress} />
+                ) : plainLyrics ? (
+                  <pre className="whitespace-pre-wrap text-sm text-white/80 leading-7 font-sans px-1">
+                    {plainLyrics}
                   </pre>
                 ) : (
                   <div className="flex flex-col items-center py-12 text-center gap-3">
