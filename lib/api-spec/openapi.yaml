@@ -1,22 +1,24 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: BLU3VIBE music streaming API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: music
+    description: Music search, trending, and download
+  - name: identify
+    description: Music identification
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +26,144 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /music/search:
+    get:
+      operationId: searchMusic
+      tags: [music]
+      summary: Search music on YouTube
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MusicSearchResponse"
+
+  /music/trending:
+    get:
+      operationId: getTrending
+      tags: [music]
+      summary: Get trending music
+      parameters:
+        - name: country
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Trending results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MusicSearchResponse"
+
+  /music/download/audio:
+    get:
+      operationId: downloadAudio
+      tags: [music]
+      summary: Download audio (MP3) from YouTube
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: videoId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Audio download link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DownloadResponse"
+
+  /music/download/video:
+    get:
+      operationId: downloadVideo
+      tags: [music]
+      summary: Download video (MP4) from YouTube
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: videoId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Video download link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DownloadResponse"
+
+  /music/identify:
+    post:
+      operationId: identifyMusic
+      tags: [identify]
+      summary: Identify music from audio URL or search Shazam
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentifyRequest"
+      responses:
+        "200":
+          description: Identified track info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentifyResponse"
+
+  /music/spotify/search:
+    get:
+      operationId: searchSpotify
+      tags: [music]
+      summary: Search music on Spotify
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Spotify search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MusicSearchResponse"
+
+  /music/categories:
+    get:
+      operationId: getMusicCategories
+      tags: [music]
+      summary: Get music categories
+      responses:
+        "200":
+          description: Music categories
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoriesResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +174,119 @@ components:
       required:
         - status
 
+    MusicTrack:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        channelTitle:
+          type: string
+        duration:
+          type: string
+        size:
+          type: string
+        thumbnail:
+          type: string
+        source:
+          type: string
+      required:
+        - id
+        - title
+        - channelTitle
+        - duration
+
+    MusicSearchResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        query:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MusicTrack"
+      required:
+        - success
+        - items
+
+    DownloadResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        title:
+          type: string
+        videoId:
+          type: string
+        format:
+          type: string
+        quality:
+          type: string
+        downloadUrl:
+          type: string
+        thumbnail:
+          type: string
+        thumbnailMq:
+          type: string
+        youtubeUrl:
+          type: string
+        provider:
+          type: string
+        error:
+          type: string
+      required:
+        - success
+
+    IdentifyRequest:
+      type: object
+      properties:
+        query:
+          type: string
+        audioUrl:
+          type: string
+      required:
+        - query
+
+    IdentifyResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/MusicTrack"
+        error:
+          type: string
+      required:
+        - success
+
+    MusicCategory:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        emoji:
+          type: string
+        query:
+          type: string
+      required:
+        - id
+        - name
+        - emoji
+        - query
+
+    CategoriesResponse:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/MusicCategory"
+      required:
+        - categories

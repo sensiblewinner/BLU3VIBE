@@ -1,0 +1,24 @@
+packages:
+  "framer-motion": "For page transitions, smooth micro-interactions, and the pulsing microphone animation on the identifier page."
+  "zustand": "For lightweight, fast global state management of the music player and queue across the application without context hell."
+  "hls.js": "To play the m3u8 HLS audio streams returned by the download API natively in the browser."
+  "clsx": "For conditional class name merging, essential for complex UI states."
+  "tailwind-merge": "To safely merge Tailwind classes without style conflicts in reusable components."
+  "lucide-react": "For consistent, beautiful iconography throughout the app."
+
+images:
+  - path: "artifacts/blu3vibe/public/images/neon-soundwave.png"
+    description: "A dark, abstract, glowing neon soundwave pattern with vibrant cyan, magenta, and deep purple colors on a pure black background. Sleek, modern, and immersive music visualizer aesthetic."
+    aspect_ratio: "16:9"
+  - path: "artifacts/blu3vibe/public/images/logo-mark.png"
+    description: "A minimalist, futuristic geometric logo mark for a music app called BLU3VIBE. Glowing neon blue and purple on a transparent background."
+    aspect_ratio: "1:1"
+  - path: "artifacts/blu3vibe/public/images/auth-bg.png"
+    description: "Immersive dark club atmosphere with soft bokeh neon lights, deep blues and purples, subtle smoke effect."
+    aspect_ratio: "16:9"
+
+notes:
+  - "The app uses @workspace/api-client-react for all network requests to the proxy backend."
+  - "The audio player relies on hls.js for m3u8 playback since the backend returns HLS streams."
+  - "Because there is no auth/user backend provided, the Library and Downloads pages use local state/storage for demonstration purposes."
+  - "The music identifier uses a simulated microphone UI with a functional text-search fallback."
