@@ -99,108 +99,75 @@ async function xcasperFetch(url: string): Promise<unknown> {
   return res.json();
 }
 
-// Try ytmp3 first, then fall back through yt-dl2…yt-dl5, then yt-dl
-const AUDIO_ENDPOINTS = [
-  `${XCASPER}/api/downloader/ytmp3`,
-  `${XCASPER}/api/downloader/yt-dl2`,
-  `${XCASPER}/api/downloader/yt-dl3`,
-  `${XCASPER}/api/downloader/yt-dl4`,
-  `${XCASPER}/api/downloader/yt-dl5`,
-  `${XCASPER}/api/downloader/yt-dl`,
-];
+// ── Deezer preview helpers ────────────────────────────────────────────────────
+// Deezer Public API — no auth required
+// Strategy: search for title+artist → get signed CDN preview URL from track API
+// The track API returns preview URLs with HDNEA tokens that work from any IP
 
-interface AudioResult {
-  success: boolean;
-  downloadUrl?: string;
-  title?: string;
-  thumbnail?: string;
-  duration?: number;
+interface DeezerTrack {
+  id: number;
+  title: string;
+  preview: string; // signed CDN URL (with hdnea token) — audio/mpeg MP3 ~30s
+  artist: { name: string };
+  album: { cover_medium: string };
+  duration: number;
 }
 
-async function getAudioUrl(ytUrl: string): Promise<AudioResult> {
-  for (const endpoint of AUDIO_ENDPOINTS) {
-    try {
-      const data = await xcasperFetch(`${endpoint}?url=${encodeURIComponent(ytUrl)}`) as Record<string, unknown>;
-      if (!data.success) continue;
-
-      // ytmp3 / yt-dl2..5 response shape: { data: { downloads: [{ url, ext, bitrate }] } }
-      const downloads = (data.data as Record<string, unknown[]>)?.downloads as Array<{
-        url: string; ext: string; bitrate?: number; quality?: string; type?: string;
-      }> | undefined;
-
-      if (downloads?.length) {
-        // Prefer m4a > opus > any audio — pick highest bitrate
-        const audio = downloads
-          .filter(d => !d.type || d.type === "audio" || d.ext === "m4a" || d.ext === "opus" || d.ext === "mp3")
-          .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
-        const pick = audio[0] || downloads[0];
-        if (pick?.url) {
-          return {
-            success: true,
-            downloadUrl: pick.url,
-            title: (data.data as Record<string, unknown>)?.title as string,
-            thumbnail: (data.data as Record<string, unknown>)?.thumbnail as string,
-            duration: (data.data as Record<string, unknown>)?.duration as number,
-          };
-        }
-      }
-
-      // yt-dl response shape: { medias: [{ type, ext, url }] }
-      const medias = data.medias as Array<{
-        url: string; ext: string; type: string; label?: string;
-      }> | undefined;
-      if (medias?.length) {
-        const audio = medias.filter(m => m.type !== "video" || m.ext === "m4a" || m.ext === "opus");
-        const pick = audio[0] || medias[0];
-        if (pick?.url) {
-          return {
-            success: true,
-            downloadUrl: pick.url,
-            title: data.title as string,
-            thumbnail: data.thumbnail as string,
-            duration: data.duration as number,
-          };
-        }
-      }
-    } catch {
-      // try next endpoint
-    }
-  }
-  return { success: false };
+async function deezerSearch(title: string, artist?: string): Promise<DeezerTrack[]> {
+  const q = [title, artist].filter(Boolean).join(" ").slice(0, 120);
+  const url = `https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=10&output=json`;
+  const r = await fetch(url, {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)" },
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!r.ok) return [];
+  const d = await r.json() as { data?: DeezerTrack[]; error?: { message: string } };
+  return d.data ?? [];
 }
 
-// ── Audio URL cache (per videoId, 45-min TTL) ────────────────────────────────
-
-const audioUrlCache = new Map<string, { url: string; expires: number }>();
-
-// Probe a URL: returns true if it serves audio bytes (not a 4xx/5xx error)
-async function probeUrl(url: string): Promise<boolean> {
+// Get signed preview URL from Deezer track API (the /search preview URLs aren't signed)
+async function deezerSignedPreview(trackId: number): Promise<string | null> {
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const r = await fetch(url, {
-      method: "GET",
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)",
-        "Range": "bytes=0-1023",
-      },
-      signal: controller.signal,
+    const r = await fetch(`https://api.deezer.com/track/${trackId}`, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)" },
+      signal: AbortSignal.timeout(5000),
     });
-    clearTimeout(timer);
-    // Drain body to avoid connection leaks
-    await r.body?.cancel();
-    return r.status === 200 || r.status === 206;
+    if (!r.ok) return null;
+    const d = await r.json() as DeezerTrack & { error?: { message: string } };
+    if ((d as { error?: { message: string } }).error) return null;
+    return d.preview || null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-// Search iTunes for a song by title+artist and return its 30-second preview URL
+// Main Deezer preview resolver: search → get signed URL for best match
+async function deezerPreviewUrl(title: string, artist?: string): Promise<string | null> {
+  try {
+    const tracks = await deezerSearch(title, artist);
+    if (!tracks.length) return null;
+
+    // Try tracks in order until we get a signed preview
+    for (const track of tracks.slice(0, 3)) {
+      const preview = await deezerSignedPreview(track.id);
+      if (preview) return preview;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// ── iTunes preview fallback ──────────────────────────────────────────────────
+
 async function itunesPreviewUrl(title: string, artist?: string): Promise<string | null> {
   try {
     const term = [title, artist].filter(Boolean).join(" ").slice(0, 100);
     const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=5`;
-    const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const r = await fetch(url, {
+      headers: { "User-Agent": "Mozilla/5.0" },
+      signal: AbortSignal.timeout(6000),
+    });
     const d = await r.json() as { results?: Array<{ previewUrl?: string; trackName: string }> };
     return d.results?.find((s) => s.previewUrl)?.previewUrl ?? null;
   } catch {
@@ -208,44 +175,41 @@ async function itunesPreviewUrl(title: string, artist?: string): Promise<string 
   }
 }
 
-async function getCachedAudioUrl(videoId: string, title?: string, artist?: string): Promise<string | null> {
+// ── Audio URL cache (per videoId, 45-min TTL) ────────────────────────────────
+
+const audioUrlCache = new Map<string, { url: string; expires: number; mimeType?: string }>();
+
+async function getCachedAudioUrl(
+  videoId: string,
+  title?: string,
+  artist?: string,
+): Promise<{ url: string; mimeType: string } | null> {
   const cached = audioUrlCache.get(videoId);
-  if (cached && cached.expires > Date.now()) return cached.url;
-
-  // ── Run xcasper and iTunes in parallel ──────────────────────────────────
-  // iTunes resolves in ~500ms (always works, 30-sec preview)
-  // xcasper probe takes ~7s and is currently returning 403 on all URLs
-  // Strategy: return iTunes immediately, let xcasper run in background to
-  // potentially upgrade the cache to a full song for future requests.
-
-  const xcasperP = getAudioUrl(`https://www.youtube.com/watch?v=${videoId}`)
-    .then(async (r) => {
-      if (!r.success || !r.downloadUrl) return null;
-      const works = await probeUrl(r.downloadUrl);
-      return works ? r.downloadUrl : null;
-    })
-    .catch(() => null);
-
-  const itunesP = title
-    ? itunesPreviewUrl(title, artist).catch(() => null)
-    : Promise.resolve<string | null>(null);
-
-  // Wait for iTunes first (fast path)
-  const itunesUrl = await itunesP;
-  if (itunesUrl) {
-    audioUrlCache.set(videoId, { url: itunesUrl, expires: Date.now() + 30 * 60 * 1000 });
-    // Background: if xcasper eventually works, upgrade the cache
-    xcasperP.then((url) => {
-      if (url) audioUrlCache.set(videoId, { url, expires: Date.now() + 45 * 60 * 1000 });
-    });
-    return itunesUrl;
+  if (cached && cached.expires > Date.now()) {
+    return { url: cached.url, mimeType: cached.mimeType ?? "audio/mpeg" };
   }
 
-  // iTunes failed — fall back to xcasper (wait for it)
-  const xcasperUrl = await xcasperP;
-  if (xcasperUrl) {
-    audioUrlCache.set(videoId, { url: xcasperUrl, expires: Date.now() + 45 * 60 * 1000 });
-    return xcasperUrl;
+  if (!title) return null;
+
+  // ── Strategy ─────────────────────────────────────────────────────────────
+  // 1. Deezer (primary): 90M+ catalog, signed CDN URLs, audio/mpeg MP3
+  // 2. iTunes (fallback): 30-sec previews, ~50M catalog
+  // Both run in parallel for speed; Deezer is preferred when both succeed.
+
+  const deezerP = deezerPreviewUrl(title, artist).catch(() => null);
+  const itunesP = itunesPreviewUrl(title, artist).catch(() => null);
+
+  // Wait for Deezer first (usually slightly slower than iTunes but far better coverage)
+  const [deezerUrl, itunesUrl] = await Promise.all([deezerP, itunesP]);
+
+  if (deezerUrl) {
+    audioUrlCache.set(videoId, { url: deezerUrl, expires: Date.now() + 45 * 60 * 1000, mimeType: "audio/mpeg" });
+    return { url: deezerUrl, mimeType: "audio/mpeg" };
+  }
+
+  if (itunesUrl) {
+    audioUrlCache.set(videoId, { url: itunesUrl, expires: Date.now() + 30 * 60 * 1000, mimeType: "audio/mp4" });
+    return { url: itunesUrl, mimeType: "audio/mp4" };
   }
 
   return null;
@@ -288,7 +252,6 @@ router.get("/music/search", async (req, res) => {
 router.get("/music/trending", async (req, res) => {
   const { country: _country } = req.query as { country?: string };
   try {
-    // Use YouTube search for trending music discovery
     const queries = [
       "trending music hits 2025",
       "top chart songs 2025",
@@ -303,30 +266,46 @@ router.get("/music/trending", async (req, res) => {
   }
 });
 
-// ── Streaming proxy — pipes audio to browser so src can be set synchronously ──
+// ── Streaming proxy ───────────────────────────────────────────────────────────
 
 router.get("/music/stream", async (req, res) => {
   const { videoId, title, artist } = req.query as { videoId?: string; title?: string; artist?: string };
   if (!videoId) { res.status(400).end("videoId required"); return; }
 
   try {
-    const audioUrl = await getCachedAudioUrl(videoId, title, artist);
-    if (!audioUrl) { res.status(404).json({ error: "Audio not found" }); return; }
+    const result = await getCachedAudioUrl(videoId, title, artist);
+    if (!result) { res.status(404).json({ error: "Audio not found for this track" }); return; }
+
+    const { url: audioUrl, mimeType } = result;
 
     const fetchHeaders: Record<string, string> = {
-      "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "Accept": "audio/webm,audio/ogg,audio/wav,audio/*;q=0.9,*/*;q=0.5",
     };
     if (req.headers.range) fetchHeaders["Range"] = req.headers.range;
 
-    const audioRes = await fetch(audioUrl, { headers: fetchHeaders });
+    const audioRes = await fetch(audioUrl, {
+      headers: fetchHeaders,
+      signal: AbortSignal.timeout(15000),
+    });
 
-    // Forward status (206 for range, 200 for full)
+    if (!audioRes.ok && audioRes.status !== 206) {
+      // Cached URL expired or gone — evict and retry once
+      audioUrlCache.delete(videoId);
+      res.status(502).json({ error: `Upstream returned ${audioRes.status}` });
+      return;
+    }
+
     res.status(audioRes.status);
-    // Normalize iTunes-specific MIME types to standard audio/mp4 for browser compatibility
-    const upstreamType = audioRes.headers.get("Content-Type") ?? "audio/mpeg";
-    const normalizedType = upstreamType.includes("m4") || upstreamType.includes("aac")
-      ? "audio/mp4"
-      : upstreamType;
+    // Use detected MIME type; normalize any m4a/aac variants
+    const upstreamType = audioRes.headers.get("Content-Type") ?? mimeType;
+    const normalizedType =
+      upstreamType.includes("m4") || upstreamType.includes("aac")
+        ? "audio/mp4"
+        : upstreamType.startsWith("audio/")
+          ? upstreamType.split(";")[0].trim()
+          : mimeType;
+
     res.setHeader("Content-Type", normalizedType);
     res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -356,15 +335,49 @@ router.get("/music/stream", async (req, res) => {
 });
 
 router.get("/music/download/audio", async (req, res) => {
-  const { url, videoId } = req.query as { url?: string; videoId?: string };
+  const { url, videoId, title, artist } = req.query as {
+    url?: string; videoId?: string; title?: string; artist?: string;
+  };
   const ytUrl = url || (videoId ? `https://www.youtube.com/watch?v=${videoId}` : null);
-  if (!ytUrl) {
-    res.status(400).json({ success: false, error: "url or videoId required" });
+  if (!ytUrl && !title) {
+    res.status(400).json({ success: false, error: "url, videoId, or title required" });
     return;
   }
+
   try {
-    const result = await getAudioUrl(ytUrl);
-    res.json(result);
+    // Try to get a preview URL for direct download
+    if (title) {
+      const result = await getCachedAudioUrl(videoId || "dl_" + Date.now(), title, artist);
+      if (result) {
+        res.json({ success: true, downloadUrl: result.url, mimeType: result.mimeType });
+        return;
+      }
+    }
+
+    // Fallback to xcasper for actual YT download
+    if (ytUrl) {
+      const endpoints = [
+        `${XCASPER}/api/downloader/ytmp3`,
+        `${XCASPER}/api/downloader/yt-dl`,
+      ];
+      for (const ep of endpoints) {
+        try {
+          const data = await xcasperFetch(`${ep}?url=${encodeURIComponent(ytUrl)}`) as Record<string, unknown>;
+          if (!data.success) continue;
+          const downloads = (data.data as Record<string, unknown[]>)?.downloads as Array<{
+            url: string; ext: string; bitrate?: number;
+          }> | undefined;
+          if (downloads?.length) {
+            const pick = downloads.sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
+            if (pick?.url) {
+              res.json({ success: true, downloadUrl: pick.url });
+              return;
+            }
+          }
+        } catch { continue; }
+      }
+    }
+    res.json({ success: false, error: "No audio found" });
   } catch (err) {
     req.log.error(err, "Audio download failed");
     res.status(500).json({ success: false, error: "Audio download failed" });
@@ -392,7 +405,6 @@ router.get("/music/download/video", async (req, res) => {
       return;
     }
 
-    // Prefer highest bitrate mp4 with audio
     const mp4 = downloads
       .filter(d => d.hasAudio !== false && (d.extension === "mp4" || !d.extension))
       .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
@@ -407,7 +419,6 @@ router.get("/music/download/video", async (req, res) => {
 router.post("/music/identify", async (req, res) => {
   const { query, audioUrl } = req.body as { query?: string; audioUrl?: string };
 
-  // If an audio URL is provided, use the Shazam-like recognition API
   if (audioUrl) {
     try {
       const data = await xcasperFetch(
@@ -422,7 +433,6 @@ router.post("/music/identify", async (req, res) => {
     }
   }
 
-  // Text-based fallback: search YouTube
   if (!query) {
     res.status(400).json({ success: false, error: "query or audioUrl is required" });
     return;

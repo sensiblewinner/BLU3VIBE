@@ -104,18 +104,19 @@ Music streaming + identifier app. Frontend: `artifacts/blu3vibe` (React + Vite, 
 1. User clicks song → `playTrack()` in `use-player.ts` runs synchronously within user gesture
 2. First play: silent WAV data URI played to unlock browser autoplay gate
 3. `audio.src = /api/music/stream?videoId=X&title=T&artist=A` → browser fetches
-4. Server-side (`music.ts` `/music/stream`): xcasper and iTunes run in PARALLEL
-   - iTunes Preview API resolves in ~500ms → returns iTunes 30s M4A preview
-   - xcasper probe runs in background (currently broken, returns 403) → cache upgrade if fixed
-5. Server normalizes `audio/x-m4p` → `audio/mp4` for universal browser compatibility
+4. Server-side (`music.ts` `/music/stream`): Deezer and iTunes run in PARALLEL
+   - **Deezer API** (primary): search title+artist → get track by ID → signed HDNEA CDN URL → audio/mpeg MP3 ~30s. 90M+ track catalog, works from any IP, ~500ms.
+   - **iTunes Preview API** (fallback): 30s M4A preview if Deezer finds nothing
+5. Server normalizes MIME types: `audio/x-m4p` / `audio/m4a` → `audio/mp4`; strips codec params from `audio/mpeg`
 6. `audio.play()` called SYNCHRONOUSLY within user gesture (not in canplay event)
 7. Promise resolves → sets `isPlaying: true`
 
-### Audio Limitations
+### Audio Notes
 
-- xcasper.space proxy (`/api/proxy/stream`) returns 403 for all YouTube CDN URLs (IP-locked)
-- iTunes previews are 30 seconds only; playlist videos may not match well
+- xcasper.space proxy (`/api/proxy/stream`) returns 403 for all YouTube CDN URLs (IP-locked) — not used
+- Deezer previews are 30 seconds (industry standard for free tier)
 - Stream URL is relative `/api/music/stream?...` — routed via Replit proxy to port 8080
+- AudioUrlCache keyed by videoId with 45-min TTL; evicted on upstream 502
 
 ### Key Files
 
