@@ -101,22 +101,26 @@ Music streaming + identifier app. Frontend: `artifacts/blu3vibe` (React + Vite, 
 
 ### Audio Pipeline
 
-1. User clicks song → `playTrack()` in `use-player.ts` runs synchronously within user gesture
-2. First play: silent WAV data URI played to unlock browser autoplay gate
-3. `audio.src = /api/music/stream?videoId=X&title=T&artist=A` → browser fetches
-4. Server-side (`music.ts` `/music/stream`): Deezer and iTunes run in PARALLEL
-   - **Deezer API** (primary): search title+artist → get track by ID → signed HDNEA CDN URL → audio/mpeg MP3 ~30s. 90M+ track catalog, works from any IP, ~500ms.
-   - **iTunes Preview API** (fallback): 30s M4A preview if Deezer finds nothing
-5. Server normalizes MIME types: `audio/x-m4p` / `audio/m4a` → `audio/mp4`; strips codec params from `audio/mpeg`
-6. `audio.play()` called SYNCHRONOUSLY within user gesture (not in canplay event)
-7. Promise resolves → sets `isPlaying: true`
+**Primary: YouTube IFrame Player API (full songs)**
+1. User clicks song → `playTrack()` in `use-player.ts`
+2. Calls `waitForYT()` → once `window.onYouTubeIframeAPIReady` fires, `ytPlayer.loadVideoById(videoId)` is called
+3. YouTube's own JS handles authentication, stream selection, ads — runs in the user's browser
+4. YT player `onStateChange` events update the Zustand store (PLAYING=1, PAUSED=2, ENDED=0, BUFFERING=3)
+5. `setInterval` polls `ytPlayer.getCurrentTime()` / `getDuration()` every 500ms for progress bar
+6. When ENDED: store calls `next()` to advance the queue
+
+**Fallback: Deezer + iTunes (30-second previews)**
+The `/api/music/stream` endpoint still exists for downloads and potential future use:
+- Deezer API (primary): search → get signed HDNEA track URL → audio/mpeg MP3 ~30s
+- iTunes Preview API (fallback): 30s M4A preview
 
 ### Audio Notes
 
-- xcasper.space proxy (`/api/proxy/stream`) returns 403 for all YouTube CDN URLs (IP-locked) — not used
-- Deezer previews are 30 seconds (industry standard for free tier)
-- Stream URL is relative `/api/music/stream?...` — routed via Replit proxy to port 8080
-- AudioUrlCache keyed by videoId with 45-min TTL; evicted on upstream 502
+- All unofficial YouTube API access (InnerTube ANDROID/TV_EMBEDDED/ANDROID_VR, Piped, Invidious) returns "Sign in to confirm you're not a bot" — completely blocked as of 2025
+- YouTube IFrame Player API is the only reliable YouTube approach; runs in the user's browser using their YouTube session
+- YT player element is off-screen (bottom:-9999px) with aria-hidden; player controls are our custom UI
+- Progress polled via setInterval, NOT audio element events
+- No `Audio` element used for playback; old Deezer stream path kept for downloads only
 
 ### Key Files
 

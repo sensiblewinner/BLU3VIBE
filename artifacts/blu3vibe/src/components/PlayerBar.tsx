@@ -4,7 +4,7 @@ import {
   Heart, ThumbsDown, Repeat, Shuffle, ChevronDown, Download,
   Bookmark, Share2, ListMusic, FileText, Radio, X,
 } from 'lucide-react';
-import { usePlayerStore, audio } from '@/hooks/use-player';
+import { usePlayerStore } from '@/hooks/use-player';
 import { downloadAudio } from '@workspace/api-client-react';
 import { clsx } from 'clsx';
 import { useLocalLibrary } from '@/hooks/use-local-library';
@@ -81,7 +81,7 @@ function useRelated(artist: string, trackId: string, enabled: boolean) {
 export function PlayerBar() {
   const {
     currentTrack, isPlaying, isLoading, progress, duration,
-    queue, pause, resume, next, prev, setProgress, setDuration,
+    queue, pause, resume, next, prev, seek, setVolume, setProgress,
   } = usePlayerStore();
 
   const { isSaved, toggleSaveTrack } = useLocalLibrary();
@@ -110,32 +110,18 @@ export function PlayerBar() {
     relatedEnabled,
   );
 
-  // Audio event bindings — only progress/duration/ended are handled here.
-  // isPlaying is managed exclusively by the store actions (playTrack/pause/resume).
-  useEffect(() => {
-    const onTimeUpdate = () => {
-      setProgress(audio.currentTime);
-      setDuration(isNaN(audio.duration) ? 0 : audio.duration);
-    };
-    const onEnded = () => next();
-
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('ended', onEnded);
-    return () => {
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('ended', onEnded);
-    };
-  }, [next, setProgress, setDuration]);
+  // Progress and duration are polled directly from the YT player inside use-player.ts.
+  // No audio element event listeners needed here.
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const t = Number(e.target.value);
-    audio.currentTime = t;
+    seek(t);
     setProgress(t);
   };
 
   const handleVolume = (e: React.ChangeEvent<HTMLInputElement>) => {
     const v = Number(e.target.value);
-    audio.volume = v;
+    setVolume(v);
     setLocalVolume(v);
   };
 
