@@ -52,8 +52,8 @@ export default function Identifier() {
 
         <div className="relative z-10 w-full max-w-2xl flex flex-col items-center">
           
-          <h2 className="text-4xl font-display font-bold neon-text mb-2 text-center">SHAZAM CLONE</h2>
-          <p className="text-muted-foreground mb-16 text-center">Tap to identify music or search by lyrics</p>
+          <h2 className="text-4xl font-display font-bold neon-text mb-2 text-center">BLU3tify</h2>
+          <p className="text-muted-foreground mb-16 text-center">Tap to identify any song or search by lyrics</p>
 
           {/* Big Mic Button */}
           <div className="relative w-48 h-48 flex items-center justify-center mb-16">

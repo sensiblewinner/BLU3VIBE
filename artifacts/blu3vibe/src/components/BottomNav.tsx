@@ -5,7 +5,7 @@ import { clsx } from 'clsx';
 const NAV_ITEMS = [
   { path: '/', label: 'Home', icon: Home },
   { path: '/explore', label: 'Explore', icon: Compass },
-  { path: '/identify', label: 'Identify', icon: Mic2, isMain: true },
+  { path: '/identify', label: 'BLU3tify', icon: Mic2, isMain: true },
   { path: '/library', label: 'Library', icon: Library },
   { path: '/downloads', label: 'Downloads', icon: Download },
 ];

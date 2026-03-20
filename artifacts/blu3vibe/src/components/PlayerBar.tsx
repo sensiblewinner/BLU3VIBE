@@ -494,10 +494,10 @@ export function PlayerBar() {
 
   // ── Mini player bar ──────────────────────────────────────────────────────
   return (
-    <div className="fixed bottom-[65px] md:bottom-0 left-0 right-0 z-50 bg-[#09111f] border-t border-primary/10 h-[65px] md:h-[90px] flex items-center px-4 md:px-6 shadow-[0_-4px_20px_rgba(0,180,255,0.07)]">
-      {/* Thin progress line */}
-      <div className="absolute top-0 left-0 right-0 h-[2px] bg-white/10">
-        <div className="h-full bg-primary transition-all duration-300" style={{ width: `${progressPct}%` }} />
+    <div className="fixed bottom-[77px] md:bottom-4 left-3 right-3 z-50 bg-[#09111f]/95 backdrop-blur-md border border-primary/15 rounded-2xl h-[68px] md:h-[76px] flex items-center px-3 md:px-5 shadow-[0_8px_32px_rgba(0,0,0,0.5),0_0_0_1px_rgba(0,180,255,0.08)] overflow-hidden">
+      {/* Thin progress line at bottom of card */}
+      <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/10 rounded-b-2xl">
+        <div className="h-full bg-primary rounded-full transition-all duration-300" style={{ width: `${progressPct}%` }} />
       </div>
 
       {/* Track info */}
@@ -508,7 +508,7 @@ export function PlayerBar() {
         <img
           src={currentTrack.thumbnail}
           alt=""
-          className="w-10 h-10 md:w-13 md:h-13 rounded object-cover ring-1 ring-primary/20 shrink-0"
+          className="w-11 h-11 rounded-xl object-cover ring-1 ring-primary/20 shrink-0"
         />
         <div className="min-w-0">
           <h4 className="text-sm font-semibold truncate">{currentTrack.title}</h4>

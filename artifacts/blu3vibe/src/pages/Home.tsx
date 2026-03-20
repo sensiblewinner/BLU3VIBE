@@ -1,10 +1,52 @@
 import { Layout } from '@/components/Layout';
 import { TrackCard } from '@/components/TrackCard';
 import { useGetTrending, useSearchMusic } from '@workspace/api-client-react';
-import { Loader2 } from 'lucide-react';
+import { usePlayerStore } from '@/hooks/use-player';
+import type { MusicTrack } from '@/hooks/use-player';
+import { Loader2, Play, Pause } from 'lucide-react';
+import { clsx } from 'clsx';
 
 const FILTER_CHIPS = ['All', 'Songs', 'Playlists', 'Albums', 'Artists'];
 const GENRES = ['Pop', 'Hip-Hop', 'R&B', 'Electronic', 'Rock', 'Jazz', 'Lo-Fi', 'Afrobeats', 'Latin', 'K-Pop'];
+
+function SpeedDialCard({ track, queue }: { track: MusicTrack; queue: MusicTrack[] }) {
+  const { playTrack, currentTrack, isPlaying, pause, resume } = usePlayerStore();
+  const isCurrent = currentTrack?.id === track.id;
+
+  const handleClick = () => {
+    if (isCurrent) { isPlaying ? pause() : resume(); }
+    else { playTrack(track, queue); }
+  };
+
+  return (
+    <button
+      onClick={handleClick}
+      className="relative aspect-square rounded-2xl overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <img src={track.thumbnail} alt={track.title} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" />
+      {/* Gradient overlay */}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+      {/* Play/pause badge */}
+      <div className={clsx(
+        'absolute inset-0 flex items-center justify-center transition-opacity duration-200',
+        isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+      )}>
+        <div className="w-10 h-10 rounded-full bg-primary/90 flex items-center justify-center shadow-lg">
+          {isCurrent && isPlaying
+            ? <Pause className="w-4 h-4 text-black fill-current" />
+            : <Play className="w-4 h-4 text-black fill-current ml-0.5" />}
+        </div>
+      </div>
+      {/* Title */}
+      <div className="absolute bottom-0 left-0 right-0 p-2">
+        <p className="text-white text-[11px] font-semibold leading-tight line-clamp-2 text-left">{track.title}</p>
+        <p className="text-white/60 text-[10px] truncate text-left mt-0.5">{track.channelTitle}</p>
+      </div>
+      {/* Active ring */}
+      {isCurrent && <div className="absolute inset-0 ring-2 ring-inset ring-primary rounded-2xl pointer-events-none" />}
+    </button>
+  );
+}
 
 export default function Home() {
   const { data: trendingData, isLoading: trendingLoading } = useGetTrending({ country: 'US' });
@@ -13,7 +55,7 @@ export default function Home() {
   const trendingTracks = trendingData?.items || [];
   const topPicksTracks = topPicksData?.items || [];
   
-  const quickPicks = topPicksTracks.slice(0, 16);
+  const speedDial = topPicksTracks.slice(0, 9);
 
   return (
     <Layout>
@@ -35,19 +77,21 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Quick Picks / Speed Dial */}
+        {/* Speed Dial — 3×3 square grid */}
         <section>
           <div className="mb-4">
             <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">Start radio from a song</h2>
-            <h1 className="text-2xl font-bold">Quick picks</h1>
+            <h1 className="text-2xl font-bold">Speed dial</h1>
           </div>
           
-          <div className="grid grid-rows-4 grid-flow-col auto-cols-[85vw] sm:auto-cols-[300px] lg:auto-cols-[350px] gap-x-4 gap-y-2 overflow-x-auto pb-4 no-scrollbar">
+          <div className="grid grid-cols-3 gap-3">
             {topPicksLoading ? (
-              Array(16).fill(0).map((_, i) => <div key={i} className="h-[64px] bg-white/5 rounded-lg animate-pulse" />)
+              Array(9).fill(0).map((_, i) => (
+                <div key={i} className="aspect-square rounded-2xl bg-white/5 animate-pulse" />
+              ))
             ) : (
-              quickPicks.map(track => (
-                <TrackCard key={track.id} track={track} layout="horizontal" queue={quickPicks} />
+              speedDial.map(track => (
+                <SpeedDialCard key={track.id} track={track} queue={speedDial} />
               ))
             )}
           </div>

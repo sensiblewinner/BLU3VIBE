@@ -51,7 +51,7 @@ export function Sidebar() {
           )}>
             <Mic2 className={clsx("w-6 h-6 shrink-0", location === '/identify' ? "text-primary" : "")} />
             <span className={clsx("hidden lg:block font-medium", location === '/identify' ? "font-bold" : "")}>
-              Music Identifier
+              BLU3tify
             </span>
           </div>
         </Link>
