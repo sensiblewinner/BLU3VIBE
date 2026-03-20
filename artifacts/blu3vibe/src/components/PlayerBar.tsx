@@ -126,12 +126,33 @@ function useLyrics(artist: string, title: string, enabled: boolean) {
 }
 
 // ── Related tracks ─────────────────────────────────────────────────────────
-function useRelated(artist: string, trackId: string, enabled: boolean) {
+
+// Strips parentheticals / brackets / common suffixes so we can detect
+// "Blinding Lights (Official Video)" === "Blinding Lights (Lyrics)"
+function normTitle(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/\s*\(.*?\)\s*/g, '')
+    .replace(/\s*\[.*?\]\s*/g, '')
+    .replace(/official|audio|video|lyrics?|hd|4k|live|acoustic|ft\.?|feat\.?/gi, '')
+    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function useRelated(artist: string, trackId: string, trackTitle: string, enabled: boolean) {
   const { data } = useSearchMusic(
     { q: artist },
     { query: { enabled: enabled && !!artist } },
   );
-  const items = (data?.items ?? []).filter((t) => t.id !== trackId).slice(0, 10);
+  const currentNorm = normTitle(trackTitle);
+  const items = (data?.items ?? [])
+    .filter((t) => {
+      if (t.id === trackId) return false;            // exact duplicate
+      if (normTitle(t.title) === currentNorm) return false; // same song, different upload
+      return true;
+    })
+    .slice(0, 10);
   return items;
 }
 
@@ -165,6 +186,7 @@ export function PlayerBar() {
   const relatedTracks = useRelated(
     currentTrack?.channelTitle ?? '',
     currentTrack?.id ?? '',
+    currentTrack?.title ?? '',
     relatedEnabled,
   );
 
