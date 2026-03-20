@@ -5,10 +5,12 @@ import { useGetTrending, useSearchMusic } from '@workspace/api-client-react';
 import { usePlayerStore } from '@/hooks/use-player';
 import type { MusicTrack } from '@/hooks/use-player';
 import { usePlayHistory } from '@/hooks/use-play-history';
-import { Loader2, Play, Pause, RefreshCw, Clock, TrendingUp } from 'lucide-react';
+import { Loader2, Play, Pause, RefreshCw, Clock, TrendingUp, Music2, ListMusic, Disc3, Mic2 } from 'lucide-react';
 import { clsx } from 'clsx';
+import { usePlaylists } from '@/hooks/use-playlists';
 
-const FILTER_CHIPS = ['All', 'Songs', 'Playlists', 'Albums', 'Artists'];
+type FilterChip = 'All' | 'Songs' | 'Playlists' | 'Albums' | 'Artists';
+const FILTER_CHIPS: FilterChip[] = ['All', 'Songs', 'Playlists', 'Albums', 'Artists'];
 const GENRES = ['Pop', 'Hip-Hop', 'R&B', 'Electronic', 'Rock', 'Jazz', 'Lo-Fi', 'Afrobeats', 'Latin', 'K-Pop'];
 
 const SPEED_DIAL_QUERIES = [
@@ -84,6 +86,9 @@ function SpeedDialCard({ track, queue }: { track: MusicTrack; queue: MusicTrack[
 export default function Home() {
   const [queryIdx, setQueryIdx] = useState(0);
   const [spinning, setSpinning] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<FilterChip>('All');
+
+  const { playlists } = usePlaylists();
 
   // Personal listening history
   const { recentlyPlayed, speedDialSuggestions } = usePlayHistory();
@@ -135,12 +140,16 @@ export default function Home() {
         {/* Top Filters */}
         <section>
           <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
-            {FILTER_CHIPS.map((chip, i) => (
+            {FILTER_CHIPS.map((chip) => (
               <button
                 key={chip}
-                className={`px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-                  i === 0 ? 'bg-primary text-black' : 'bg-white/10 hover:bg-white/20 text-white'
-                }`}
+                onClick={() => setActiveFilter(chip)}
+                className={clsx(
+                  'px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap transition-all',
+                  activeFilter === chip
+                    ? 'bg-primary text-black shadow-md shadow-primary/30 scale-105'
+                    : 'bg-white/10 hover:bg-white/20 text-white',
+                )}
               >
                 {chip}
               </button>
@@ -149,7 +158,7 @@ export default function Home() {
         </section>
 
         {/* Speed Dial — 3×3 square grid */}
-        <section>
+        {(activeFilter === 'All' || activeFilter === 'Songs') && <section>
           <div className="flex items-end justify-between mb-4">
             <div>
               {dialIsPersonal ? (
@@ -190,10 +199,10 @@ export default function Home() {
               ))
             )}
           </div>
-        </section>
+        </section>}
 
         {/* Top Picks / Recently Played */}
-        <section>
+        {(activeFilter === 'All' || activeFilter === 'Songs') && <section>
           <div className="mb-4">
             {topPicksIsPersonal ? (
               <>
@@ -205,7 +214,10 @@ export default function Home() {
               </>
             ) : (
               <>
-                <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">For you</h2>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <Music2 className="w-3.5 h-3.5 text-primary" />
+                  <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">For you</h2>
+                </div>
                 <h1 className="text-2xl font-bold">Top Picks</h1>
               </>
             )}
@@ -222,11 +234,15 @@ export default function Home() {
               ))
             )}
           </div>
-        </section>
+        </section>}
 
         {/* Genre Moods */}
-        <section>
+        {(activeFilter === 'All' || activeFilter === 'Playlists') && <section>
           <div className="mb-4">
+            <div className="flex items-center gap-1.5 mb-1">
+              <ListMusic className="w-3.5 h-3.5 text-primary" />
+              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">Browse by</h2>
+            </div>
             <h1 className="text-2xl font-bold">Moods & genres</h1>
           </div>
           <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
@@ -239,12 +255,48 @@ export default function Home() {
               </div>
             ))}
           </div>
-        </section>
+        </section>}
 
-        {/* Trending */}
-        <section>
+        {/* Your Playlists (visible when filter = Playlists or All) */}
+        {(activeFilter === 'All' || activeFilter === 'Playlists') && playlists.length > 0 && (
+          <section>
+            <div className="mb-4">
+              <div className="flex items-center gap-1.5 mb-1">
+                <ListMusic className="w-3.5 h-3.5 text-primary" />
+                <h2 className="text-sm font-medium text-primary uppercase tracking-wider">Your library</h2>
+              </div>
+              <h1 className="text-2xl font-bold">Your Playlists</h1>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {playlists.map((pl) => (
+                <div key={pl.id} className="glass-panel rounded-2xl p-4 hover:bg-white/8 transition-colors cursor-pointer">
+                  <div className="w-full aspect-square rounded-xl bg-primary/15 flex items-center justify-center mb-3">
+                    <ListMusic className="w-10 h-10 text-primary/60" />
+                  </div>
+                  <p className="text-sm font-semibold truncate">{pl.name}</p>
+                  <p className="text-xs text-muted-foreground">{pl.tracks.length} songs</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Trending Now / Albums */}
+        {(activeFilter === 'All' || activeFilter === 'Albums' || activeFilter === 'Artists') && <section>
           <div className="mb-4">
-            <h1 className="text-2xl font-bold">Trending Now</h1>
+            <div className="flex items-center gap-1.5 mb-1">
+              {activeFilter === 'Artists'
+                ? <Mic2 className="w-3.5 h-3.5 text-primary" />
+                : activeFilter === 'Albums'
+                  ? <Disc3 className="w-3.5 h-3.5 text-primary" />
+                  : <TrendingUp className="w-3.5 h-3.5 text-primary" />}
+              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
+                {activeFilter === 'Artists' ? 'Top artists' : activeFilter === 'Albums' ? 'New releases' : 'Charts'}
+              </h2>
+            </div>
+            <h1 className="text-2xl font-bold">
+              {activeFilter === 'Artists' ? 'Trending Artists' : activeFilter === 'Albums' ? 'Albums & EPs' : 'Trending Now'}
+            </h1>
           </div>
 
           <div className="flex overflow-x-auto no-scrollbar gap-5 pb-4">
@@ -258,7 +310,7 @@ export default function Home() {
               ))
             )}
           </div>
-        </section>
+        </section>}
 
       </div>
     </Layout>

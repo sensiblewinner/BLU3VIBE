@@ -258,6 +258,8 @@ export function playWithDeezer(track: MusicTrack) {
 
 // ── Player Store ──────────────────────────────────────────────────────────────
 
+export type RepeatMode = 'off' | 'all' | 'one';
+
 interface PlayerState {
   currentTrack: MusicTrack | null;
   queue: MusicTrack[];
@@ -267,6 +269,8 @@ interface PlayerState {
   progress: number;
   duration: number;
   error: string | null;
+  shuffle: boolean;
+  repeat: RepeatMode;
 
   playTrack: (track: MusicTrack, queue?: MusicTrack[]) => void;
   pause: () => void;
@@ -278,6 +282,11 @@ interface PlayerState {
   setProgress: (p: number) => void;
   setDuration: (d: number) => void;
   addToQueue: (track: MusicTrack) => void;
+  addToQueueNext: (track: MusicTrack) => void;
+  removeFromQueue: (trackId: string) => void;
+  setQueue: (tracks: MusicTrack[]) => void;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -289,6 +298,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   progress: 0,
   duration: 0,
   error: null,
+  shuffle: false,
+  repeat: 'off',
 
   playTrack: (track, queue) => {
     // Stop any current playback
@@ -355,10 +366,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   next: () => {
-    const { currentTrack, queue, playTrack } = get();
-    if (!currentTrack || queue.length === 0) return;
+    const { currentTrack, queue, shuffle, repeat, playTrack } = get();
+    if (!currentTrack) return;
+    // repeat one — just replay
+    if (repeat === 'one') { playTrack(currentTrack); return; }
+    if (queue.length === 0) return;
     const idx = queue.findIndex((t) => t.id === currentTrack.id);
-    playTrack(idx < queue.length - 1 ? queue[idx + 1] : queue[0]);
+    if (shuffle) {
+      const others = queue.filter((t) => t.id !== currentTrack.id);
+      if (others.length === 0) { if (repeat === 'all') playTrack(currentTrack); return; }
+      playTrack(others[Math.floor(Math.random() * others.length)]);
+    } else {
+      if (idx < queue.length - 1) {
+        playTrack(queue[idx + 1]);
+      } else if (repeat === 'all') {
+        playTrack(queue[0]);
+      }
+    }
   },
 
   prev: () => {
@@ -388,5 +412,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   setProgress: (progress) => set({ progress }),
   setDuration: (duration) => set({ duration }),
-  addToQueue: (track) => set((state) => ({ queue: [...state.queue, track] })),
+  addToQueue: (track) => set((state) => ({
+    queue: state.queue.find((t) => t.id === track.id) ? state.queue : [...state.queue, track],
+  })),
+  addToQueueNext: (track) => set((state) => {
+    const idx = state.queue.findIndex((t) => t.id === state.currentTrack?.id);
+    const without = state.queue.filter((t) => t.id !== track.id);
+    const insertAt = idx >= 0 ? idx + 1 : without.length;
+    return { queue: [...without.slice(0, insertAt), track, ...without.slice(insertAt)] };
+  }),
+  removeFromQueue: (trackId) => set((state) => ({
+    queue: state.queue.filter((t) => t.id !== trackId),
+  })),
+  setQueue: (tracks) => set({ queue: tracks }),
+  toggleShuffle: () => set((state) => ({ shuffle: !state.shuffle })),
+  cycleRepeat: () => set((state) => ({
+    repeat: state.repeat === 'off' ? 'all' : state.repeat === 'all' ? 'one' : 'off',
+  })),
 }));

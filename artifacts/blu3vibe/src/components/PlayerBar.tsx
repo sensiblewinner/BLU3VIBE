@@ -1,11 +1,10 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Play, Pause, SkipBack, SkipForward, Volume2, Loader2,
-  Heart, ThumbsDown, Repeat, Shuffle, ChevronDown, Download,
-  Bookmark, Share2, ListMusic, FileText, Radio, X,
+  Heart, ThumbsDown, Repeat, Repeat1, Shuffle, ChevronDown, Download,
+  Bookmark, Share2, ListMusic, FileText, Radio, X, Plus, Search,
 } from 'lucide-react';
 import { usePlayerStore } from '@/hooks/use-player';
-import { downloadAudio } from '@workspace/api-client-react';
 import { clsx } from 'clsx';
 import { useLocalLibrary } from '@/hooks/use-local-library';
 import { useToast } from '@/hooks/use-toast';
@@ -205,6 +204,7 @@ export function PlayerBar() {
   const {
     currentTrack, isPlaying, isLoading, progress, duration,
     queue, pause, resume, next, prev, seek, setVolume, setProgress,
+    shuffle, repeat, toggleShuffle, cycleRepeat, removeFromQueue, addToQueueNext,
   } = usePlayerStore();
 
   const { isSaved, toggleSaveTrack } = useLocalLibrary();
@@ -216,7 +216,14 @@ export function PlayerBar() {
   const [likeAnim, setLikeAnim] = useState(false);
   const [disliked, setDisliked] = useState(false);
   const [activeTab, setActiveTab] = useState<'upnext' | 'lyrics' | 'related'>('upnext');
+  const [queueSearch, setQueueSearch] = useState('');
+  const [showQueueSearch, setShowQueueSearch] = useState(false);
   const likeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const { data: queueSearchData } = useSearchMusic(
+    { q: queueSearch },
+    { query: { enabled: showQueueSearch && queueSearch.length > 1 } },
+  );
 
   const lyricsEnabled = expanded && activeTab === 'lyrics';
   const relatedEnabled = expanded && activeTab === 'related';
@@ -315,12 +322,91 @@ export function PlayerBar() {
   const tabContent = (
     <>
       {activeTab === 'upnext' && (
-        <div className="space-y-1">
+        <div className="space-y-2">
+          {/* Add to queue row */}
+          <div className="flex items-center gap-2 mb-3">
+            <button
+              onClick={() => { setShowQueueSearch((s) => !s); setQueueSearch(''); }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/15 hover:bg-primary/25 text-primary text-xs font-semibold transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add songs
+            </button>
+            {queue.length > 0 && (
+              <span className="text-xs text-muted-foreground ml-auto">{upNext.length} up next</span>
+            )}
+          </div>
+
+          {/* Inline search to add songs */}
+          {showQueueSearch && (
+            <div className="mb-3 space-y-2">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/8 border border-white/10">
+                <Search className="w-4 h-4 text-muted-foreground shrink-0" />
+                <input
+                  autoFocus
+                  value={queueSearch}
+                  onChange={(e) => setQueueSearch(e.target.value)}
+                  placeholder="Search songs to add…"
+                  className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                />
+                {queueSearch && (
+                  <button onClick={() => setQueueSearch('')} className="text-muted-foreground hover:text-white">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              {queueSearch.length > 1 && queueSearchData?.items && (
+                <div className="space-y-0.5 max-h-48 overflow-y-auto no-scrollbar rounded-xl bg-white/5 border border-white/8">
+                  {queueSearchData.items.slice(0, 8).map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => {
+                        addToQueueNext(t);
+                        toast({ title: 'Added to Up Next', description: t.title });
+                      }}
+                      className="flex items-center gap-2.5 w-full px-3 py-2 hover:bg-white/10 transition-colors text-left"
+                    >
+                      <img src={t.thumbnail} alt="" className="w-8 h-8 rounded-lg object-cover shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-medium truncate">{t.title}</p>
+                        <p className="text-[10px] text-muted-foreground truncate">{t.channelTitle}</p>
+                      </div>
+                      <Plus className="w-3.5 h-3.5 text-primary shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Currently playing */}
+          <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-primary/10 border border-primary/20 mb-2">
+            <img src={currentTrack?.thumbnail} alt="" className="w-9 h-9 rounded-lg object-cover shrink-0 ring-1 ring-primary/30" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-primary truncate">{currentTrack?.title}</p>
+              <p className="text-[10px] text-muted-foreground truncate">Now playing</p>
+            </div>
+          </div>
+
+          {/* Queue items */}
           {upNext.length === 0 ? (
-            <p className="text-muted-foreground text-sm text-center py-8">Queue is empty</p>
+            <p className="text-muted-foreground text-sm text-center py-6">Nothing up next — add some songs above</p>
           ) : (
             upNext.map((track) => (
-              <TrackCard key={track.id} track={track} layout="horizontal" queue={queue} />
+              <div key={track.id} className="group relative flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/6 transition-colors">
+                <img src={track.thumbnail} alt="" className="w-9 h-9 rounded-lg object-cover shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium truncate">{track.title}</p>
+                  <p className="text-[10px] text-muted-foreground truncate">{track.channelTitle}</p>
+                </div>
+                <button
+                  onClick={() => removeFromQueue(track.id)}
+                  className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-white/15 text-muted-foreground hover:text-white transition-all shrink-0"
+                  aria-label="Remove from queue"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ))
           )}
         </div>
@@ -467,7 +553,14 @@ export function PlayerBar() {
 
               {/* Playback controls */}
               <div className="flex items-center justify-between w-full max-w-[360px]">
-                <button className="p-2 text-muted-foreground hover:text-white transition-colors"><Shuffle className="w-5 h-5" /></button>
+                <button
+                  onClick={toggleShuffle}
+                  className={clsx('p-2 transition-colors relative', shuffle ? 'text-primary' : 'text-muted-foreground hover:text-white')}
+                  aria-label="Shuffle"
+                >
+                  <Shuffle className="w-5 h-5" />
+                  {shuffle && <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-primary" />}
+                </button>
                 <button onClick={prev} aria-label="Previous" className="p-2 text-white hover:text-primary transition-colors"><SkipBack className="w-7 h-7 fill-current" /></button>
                 <button
                   onClick={isPlaying ? pause : resume}
@@ -477,7 +570,14 @@ export function PlayerBar() {
                   {isLoading ? <Loader2 className="w-7 h-7 animate-spin" /> : isPlaying ? <Pause className="w-7 h-7 fill-current" /> : <Play className="w-7 h-7 fill-current ml-1" />}
                 </button>
                 <button onClick={next} aria-label="Next" className="p-2 text-white hover:text-primary transition-colors"><SkipForward className="w-7 h-7 fill-current" /></button>
-                <button className="p-2 text-muted-foreground hover:text-white transition-colors"><Repeat className="w-5 h-5" /></button>
+                <button
+                  onClick={cycleRepeat}
+                  className={clsx('p-2 transition-colors relative', repeat !== 'off' ? 'text-primary' : 'text-muted-foreground hover:text-white')}
+                  aria-label={repeat === 'off' ? 'Repeat off' : repeat === 'all' ? 'Repeat all' : 'Repeat one'}
+                >
+                  {repeat === 'one' ? <Repeat1 className="w-5 h-5" /> : <Repeat className="w-5 h-5" />}
+                  {repeat !== 'off' && <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-primary" />}
+                </button>
               </div>
 
               {/* Volume */}

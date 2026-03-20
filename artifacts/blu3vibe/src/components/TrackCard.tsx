@@ -1,8 +1,9 @@
-import { useState } from 'react';
-import { Play, Heart, Download, Loader2 } from 'lucide-react';
-import { MusicTrack, downloadAudio } from '@workspace/api-client-react';
+import { useState, useRef, useEffect } from 'react';
+import { Play, Heart, Download, Loader2, Plus, ListMusic, Check, MoreVertical } from 'lucide-react';
+import type { MusicTrack } from '@/hooks/use-player';
 import { usePlayerStore } from '@/hooks/use-player';
 import { useLocalLibrary } from '@/hooks/use-local-library';
+import { usePlaylists } from '@/hooks/use-playlists';
 import { clsx } from 'clsx';
 import { useToast } from '@/hooks/use-toast';
 
@@ -13,14 +14,77 @@ interface TrackCardProps {
   layout?: 'vertical' | 'horizontal';
 }
 
+function PlaylistMenuItems({ track, onClose }: { track: MusicTrack; onClose: () => void }) {
+  const { playlists, addTrackToPlaylist, createPlaylist, isInPlaylist } = usePlaylists();
+  const { toast } = useToast();
+
+  const handleAdd = (playlistId: string, playlistName: string) => {
+    addTrackToPlaylist(playlistId, track);
+    toast({ title: `Added to "${playlistName}"`, description: track.title });
+    onClose();
+  };
+
+  const handleNew = () => {
+    const pl = createPlaylist('My Playlist');
+    addTrackToPlaylist(pl.id, track);
+    toast({ title: `Added to "${pl.name}"`, description: track.title });
+    onClose();
+  };
+
+  return (
+    <>
+      <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-3 py-1.5">Add to playlist</p>
+      <button
+        onClick={handleNew}
+        className="flex items-center gap-2 w-full px-3 py-2 hover:bg-white/10 text-sm text-left transition-colors"
+      >
+        <Plus className="w-3.5 h-3.5 text-primary" />
+        New playlist
+      </button>
+      {playlists.map((pl) => {
+        const inList = isInPlaylist(pl.id, track.id);
+        return (
+          <button
+            key={pl.id}
+            onClick={() => !inList && handleAdd(pl.id, pl.name)}
+            disabled={inList}
+            className={clsx(
+              'flex items-center gap-2 w-full px-3 py-2 text-sm text-left transition-colors',
+              inList ? 'text-muted-foreground cursor-default' : 'hover:bg-white/10',
+            )}
+          >
+            <ListMusic className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            <span className="flex-1 truncate">{pl.name}</span>
+            {inList && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
 export function TrackCard({ track, queue, rank, layout = 'vertical' }: TrackCardProps) {
-  const { playTrack, currentTrack, isPlaying, pause, resume } = usePlayerStore();
+  const { playTrack, currentTrack, isPlaying, pause, resume, addToQueue } = usePlayerStore();
   const { isSaved, toggleSaveTrack } = useLocalLibrary();
   const { toast } = useToast();
   const [isDownloading, setIsDownloading] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const isCurrent = currentTrack?.id === track.id;
   const saved = isSaved(track.id);
+
+  // Close menu on outside click
+  useEffect(() => {
+    if (!showMenu) return;
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setShowMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showMenu]);
 
   const handlePlay = () => {
     if (isCurrent) {
@@ -39,32 +103,24 @@ export function TrackCard({ track, queue, rank, layout = 'vertical' }: TrackCard
     });
   };
 
-  const handleDownload = async (e: React.MouseEvent) => {
+  const handleDownload = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (isDownloading) return;
     setIsDownloading(true);
-    toast({ title: 'Preparing download…', description: track.title });
-    try {
-      const res = await downloadAudio({
-        url: `https://www.youtube.com/watch?v=${track.id}`,
-      });
-      if (res.success && res.downloadUrl) {
-        const a = document.createElement('a');
-        a.href = res.downloadUrl;
-        a.download = `${track.title}.mp3`;
-        a.target = '_blank';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        toast({ title: 'Download started', description: track.title });
-      } else {
-        toast({ title: 'Download failed', description: 'Could not get download link' });
-      }
-    } catch {
-      toast({ title: 'Download failed', description: 'An error occurred' });
-    } finally {
-      setIsDownloading(false);
-    }
+    const params = new URLSearchParams({ videoId: track.id, title: track.title });
+    const a = document.createElement('a');
+    a.href = `/api/music/download/direct?${params}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    toast({ title: 'Download started', description: track.title });
+    setTimeout(() => setIsDownloading(false), 2000);
+  };
+
+  const handleAddToQueue = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    addToQueue(track);
+    toast({ title: 'Added to queue', description: track.title });
   };
 
   if (layout === 'horizontal') {
@@ -117,7 +173,7 @@ export function TrackCard({ track, queue, rank, layout = 'vertical' }: TrackCard
           <button
             onClick={handleDownload}
             className="p-2 hover:bg-white/10 rounded-full transition-colors"
-            title="Download audio"
+            title="Download"
           >
             {isDownloading ? (
               <Loader2 className="w-4 h-4 text-primary animate-spin" />
@@ -125,6 +181,29 @@ export function TrackCard({ track, queue, rank, layout = 'vertical' }: TrackCard
               <Download className="w-4 h-4 text-muted-foreground hover:text-primary transition-colors" />
             )}
           </button>
+          {/* More menu */}
+          <div ref={menuRef} className="relative" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setShowMenu((s) => !s)}
+              className="p-2 hover:bg-white/10 rounded-full transition-colors"
+              title="More options"
+            >
+              <MoreVertical className="w-4 h-4 text-muted-foreground" />
+            </button>
+            {showMenu && (
+              <div className="absolute right-0 top-8 z-50 min-w-[180px] bg-[#0d1a2a] border border-white/10 rounded-xl shadow-2xl py-1 overflow-hidden">
+                <button
+                  onClick={handleAddToQueue}
+                  className="flex items-center gap-2 w-full px-3 py-2 hover:bg-white/10 text-sm text-left transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5 text-primary" />
+                  Add to Up Next
+                </button>
+                <div className="border-t border-white/8 my-1" />
+                <PlaylistMenuItems track={track} onClose={() => setShowMenu(false)} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -158,7 +237,7 @@ export function TrackCard({ track, queue, rank, layout = 'vertical' }: TrackCard
           )}
         </div>
 
-        {/* Download button — appears on hover in the bottom-right corner */}
+        {/* Download button */}
         <button
           onClick={handleDownload}
           className="absolute bottom-2 right-2 p-1.5 rounded-full bg-black/70 hover:bg-primary transition-all opacity-0 group-hover:opacity-100 z-10"
@@ -170,6 +249,29 @@ export function TrackCard({ track, queue, rank, layout = 'vertical' }: TrackCard
             <Download className="w-3.5 h-3.5 text-white" />
           )}
         </button>
+
+        {/* More menu */}
+        <div ref={menuRef} className="absolute top-2 right-2 z-10" onClick={(e) => e.stopPropagation()}>
+          <button
+            onClick={() => setShowMenu((s) => !s)}
+            className="p-1.5 rounded-full bg-black/70 hover:bg-white/20 opacity-0 group-hover:opacity-100 transition-all"
+          >
+            <MoreVertical className="w-3.5 h-3.5 text-white" />
+          </button>
+          {showMenu && (
+            <div className="absolute right-0 top-8 z-50 min-w-[180px] bg-[#0d1a2a] border border-white/10 rounded-xl shadow-2xl py-1 overflow-hidden">
+              <button
+                onClick={handleAddToQueue}
+                className="flex items-center gap-2 w-full px-3 py-2 hover:bg-white/10 text-sm text-left transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5 text-primary" />
+                Add to Up Next
+              </button>
+              <div className="border-t border-white/8 my-1" />
+              <PlaylistMenuItems track={track} onClose={() => setShowMenu(false)} />
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="px-0.5">
