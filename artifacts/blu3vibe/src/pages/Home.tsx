@@ -12,19 +12,26 @@ const FILTER_CHIPS = ['All', 'Songs', 'Playlists', 'Albums', 'Artists'];
 const GENRES = ['Pop', 'Hip-Hop', 'R&B', 'Electronic', 'Rock', 'Jazz', 'Lo-Fi', 'Afrobeats', 'Latin', 'K-Pop'];
 
 const SPEED_DIAL_QUERIES = [
-  'top hits 2025',
+  'top hits 2025 song',
   'viral songs 2025',
   'best pop songs',
-  'trending music now',
-  'summer hits',
+  'trending music 2025',
+  'summer hits song',
   'new music 2025',
-  'chart toppers',
-  'popular hip hop',
+  'chart toppers 2025',
+  'popular hip hop song',
   'best r&b songs',
-  'indie pop hits',
-  'electronic dance music',
+  'indie pop song',
+  'electronic song 2025',
   'feel good songs',
 ];
+
+// Exclude remixes, mixes, mashups, compilations, and playlist videos from Speed Dial
+const MIX_PATTERN = /\b(remix|remixed|re-mix|mix(?:es|tape)?|mash-?up|medley|mega-?mix|mega mix|compil|playlist|collection|top \d+|best of|\d+ songs|\d+ hits|nonstop|non-stop)\b/i;
+
+function isSingleTrack(track: { title: string }): boolean {
+  return !MIX_PATTERN.test(track.title);
+}
 
 function SpeedDialCard({ track, queue }: { track: MusicTrack; queue: MusicTrack[] }) {
   const { playTrack, currentTrack, isPlaying, pause, resume } = usePlayerStore();
@@ -86,14 +93,18 @@ export default function Home() {
 
   const trendingTracks = trendingData?.items || [];
   const fallbackTopPicks = topPicksData?.items || [];
-  const fallbackDial = (dialData?.items || fallbackTopPicks).slice(0, 9);
+  const fallbackDial = (dialData?.items || fallbackTopPicks)
+    .filter(isSingleTrack)
+    .slice(0, 9);
 
   // Top Picks: recently played (newest first) when available, else fallback
   const topPicksTracks = hasHistory ? recentlyPlayed : fallbackTopPicks;
   const topPicksIsPersonal = hasHistory;
 
-  // Speed Dial: most-played when enough data, else fallback generic
-  const speedDial = hasMostPlayed ? mostPlayed.slice(0, 9) : fallbackDial;
+  // Speed Dial: most-played singles when enough data, else fallback generic
+  const speedDial = hasMostPlayed
+    ? mostPlayed.filter(isSingleTrack).slice(0, 9)
+    : fallbackDial;
   const dialIsPersonal = hasMostPlayed;
   const isDialLoading = !hasMostPlayed && (dialLoading || topPicksLoading);
 
