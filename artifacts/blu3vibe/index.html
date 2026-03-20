@@ -4,13 +4,66 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
     <title>BLU3VIBE</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" href="/images/logo.png" />
+    <link rel="apple-touch-icon" href="/images/logo.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://www.youtube.com/iframe_api" defer></script>
+    <style>
+      #splash {
+        position: fixed;
+        inset: 0;
+        background: #060d18;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+        transition: opacity 0.55s ease, visibility 0.55s ease;
+      }
+      #splash.hidden {
+        opacity: 0;
+        visibility: hidden;
+      }
+      #splash img {
+        width: 200px;
+        height: 200px;
+        object-fit: contain;
+        animation: splashPulse 1.8s ease-in-out infinite;
+      }
+      #splash-bar {
+        margin-top: 36px;
+        width: 160px;
+        height: 3px;
+        background: rgba(255,255,255,0.08);
+        border-radius: 99px;
+        overflow: hidden;
+      }
+      #splash-bar-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #00b4ff, #7c3aed);
+        border-radius: 99px;
+        animation: splashLoad 1.6s ease-out forwards;
+      }
+      @keyframes splashPulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50%       { opacity: 0.75; transform: scale(0.94); }
+      }
+      @keyframes splashLoad {
+        0%   { width: 0%; }
+        60%  { width: 75%; }
+        100% { width: 100%; }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash">
+      <img src="/images/logo.png" alt="BLU3VIBE" />
+      <div id="splash-bar"><div id="splash-bar-fill"></div></div>
+    </div>
+
     <div id="root"></div>
     <div id="yt-player-container" style="position:fixed;bottom:-9999px;left:-9999px;width:1px;height:1px;overflow:hidden;pointer-events:none;opacity:0;" aria-hidden="true"></div>
     <script type="module" src="/src/main.tsx"></script>

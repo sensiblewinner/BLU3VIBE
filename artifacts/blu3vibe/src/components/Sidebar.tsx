@@ -17,7 +17,7 @@ export function Sidebar() {
     <aside className="hidden md:flex flex-col w-[72px] lg:w-[240px] fixed top-0 left-0 bottom-[90px] bg-background border-r border-transparent hover:border-white/5 transition-colors z-40 pt-4 pb-4 overflow-y-auto">
       <div className="px-4 mb-6 flex items-center lg:px-6">
         <Link href="/" className="flex items-center gap-2 cursor-pointer">
-          <img src={`${import.meta.env.BASE_URL}images/logo-mark.png`} alt="BLU3VIBE" className="w-8 h-8 object-contain" />
+          <img src={`${import.meta.env.BASE_URL}images/logo.png`} alt="BLU3VIBE" className="w-9 h-9 object-contain" />
           <h1 className="text-xl font-bold hidden lg:block tracking-tighter">
             <span className="text-primary">BLU3</span>VIBE
           </h1>

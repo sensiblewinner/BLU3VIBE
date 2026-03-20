@@ -27,7 +27,7 @@ export function Layout({ children, showSearch = true }: LayoutProps) {
         {showSearch && (
           <header className="sticky top-0 z-30 bg-[#060d18]/95 backdrop-blur-sm border-b border-primary/5 px-4 py-3 flex items-center justify-between gap-4 h-16 md:h-20">
             <div className="flex items-center gap-2 md:hidden">
-              <img src={`${import.meta.env.BASE_URL}images/logo-mark.png`} alt="BLU3VIBE" className="w-8 h-8 object-contain" />
+              <img src={`${import.meta.env.BASE_URL}images/logo.png`} alt="BLU3VIBE" className="w-9 h-9 object-contain" />
             </div>
             
             <div className="flex-1 max-w-2xl mx-auto flex items-center gap-4">
