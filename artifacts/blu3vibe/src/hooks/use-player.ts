@@ -1,6 +1,5 @@
 import { create } from 'zustand';
-import Hls from 'hls.js';
-import { downloadAudio, type MusicTrack } from '@workspace/api-client-react';
+import { type MusicTrack } from '@workspace/api-client-react';
 
 export type { MusicTrack };
 
@@ -8,55 +7,19 @@ export type { MusicTrack };
 const SILENCE =
   'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
 
-// Module-level singletons
+function streamUrl(videoId: string, title?: string, artist?: string) {
+  const params = new URLSearchParams({ videoId });
+  if (title) params.set('title', title);
+  if (artist) params.set('artist', artist);
+  return `/api/music/stream?${params.toString()}`;
+}
+
+// Module-level singleton audio element
 const audio = new Audio();
-// Do NOT set crossOrigin — it can block HLS segment fetches if CORS headers are missing
+audio.preload = 'auto';
 
-let hlsInstance: Hls | null = null;
-
-function destroyHls() {
-  if (hlsInstance) {
-    hlsInstance.destroy();
-    hlsInstance = null;
-  }
-}
-
-function isHlsUrl(url: string) {
-  return url.includes('.m3u8') || url.includes('manifest');
-}
-
-function attachStream(url: string, volume: number) {
-  destroyHls();
-
-  if (isHlsUrl(url) && Hls.isSupported()) {
-    // HLS stream (legacy)
-    hlsInstance = new Hls({ enableWorker: false });
-    hlsInstance.loadSource(url);
-    hlsInstance.attachMedia(audio);
-    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
-      audio.volume = volume;
-      audio.play().catch((err) => {
-        console.warn('[BLU3VIBE] audio.play() rejected after HLS load:', err);
-        usePlayerStore.setState({ isPlaying: false, error: 'Playback blocked — tap play to start' });
-      });
-    });
-    hlsInstance.on(Hls.Events.ERROR, (_e, data) => {
-      if (data.fatal) {
-        console.error('[BLU3VIBE] HLS fatal error:', data.type, data.details);
-        usePlayerStore.setState({ isLoading: false, isPlaying: false, error: 'Stream error' });
-      }
-    });
-  } else {
-    // Direct audio URL (m4a, opus, mp3 via proxy)
-    audio.src = url;
-    audio.volume = volume;
-    usePlayerStore.setState({ isLoading: false, isPlaying: true });
-    audio.play().catch((err) => {
-      console.warn('[BLU3VIBE] Direct audio play() rejected:', err);
-      usePlayerStore.setState({ isPlaying: false, error: 'Playback blocked — tap play to start' });
-    });
-  }
-}
+// Whether the browser's autoplay gate has been unlocked
+let autoplayUnlocked = false;
 
 interface PlayerState {
   currentTrack: MusicTrack | null;
@@ -91,47 +54,73 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   playTrack: async (track, queue) => {
     audio.pause();
-    destroyHls();
 
     set({
       currentTrack: track,
       isLoading: true,
       isPlaying: false,
       progress: 0,
+      duration: 0,
       error: null,
       ...(queue ? { queue } : {}),
     });
 
-    // ────────────────────────────────────────────────────────────────────
-    // AUTOPLAY UNLOCK — must happen synchronously within the user-gesture
-    // call stack (before any await). Playing a tiny silent audio grants
-    // the browser permission for all future audio.play() calls on this
-    // element, even after async gaps.
-    // ────────────────────────────────────────────────────────────────────
-    audio.src = SILENCE;
-    audio.muted = false;
     audio.volume = get().volume;
-    try {
-      await audio.play();
-      audio.pause();
-    } catch {
-      // Browser already unlocked or user gesture already consumed — continue
-    }
 
-    try {
-      const res = await downloadAudio({
-        url: `https://www.youtube.com/watch?v=${track.id}`,
-      });
+    // ── STRATEGY ──────────────────────────────────────────────────────────
+    // The browser's autoplay policy requires audio.play() to be called
+    // WITHIN the user gesture activation (the click event call stack).
+    // Calling play() from inside a 'canplay' event breaks this because the
+    // event fires in the browser's event loop, outside the original gesture.
+    //
+    // Fix: call audio.play() SYNCHRONOUSLY before any await, then handle
+    // the returned promise. The browser sees the call happened within the
+    // gesture context even if the promise resolves later.
+    // ─────────────────────────────────────────────────────────────────────
 
-      if (res.success && res.downloadUrl) {
-        attachStream(res.downloadUrl, get().volume);
-        set({ isLoading: false, isPlaying: true });
-      } else {
-        set({ isLoading: false, isPlaying: false, error: 'Could not load stream' });
+    const src = streamUrl(track.id, track.title, track.channelTitle);
+
+    // First time: unlock autoplay by playing a silent clip, THEN immediately
+    // switch to the real track — all within the synchronous gesture context.
+    if (!autoplayUnlocked) {
+      audio.src = SILENCE;
+      try {
+        await audio.play();
+        autoplayUnlocked = true;
+      } catch {
+        // Gate already open, or will be opened by the next play() call
       }
-    } catch {
-      set({ isLoading: false, isPlaying: false, error: 'Playback error' });
+      audio.pause();
     }
+
+    // Set the real source and call play() immediately (still within gesture)
+    audio.src = src;
+    audio.load();
+
+    const playPromise = audio.play();
+
+    playPromise
+      .then(() => {
+        console.log('[BLU3VIBE] Playback started:', track.title);
+        autoplayUnlocked = true;
+        set({ isLoading: false, isPlaying: true, error: null });
+      })
+      .catch((err: DOMException) => {
+        if (err?.name === 'AbortError') {
+          // Benign: a new play() call superseded this one — do nothing.
+          return;
+        }
+        if (err?.name === 'NotAllowedError') {
+          // Autoplay still blocked even after our unlock attempt.
+          // Leave the track loaded but paused so the user can tap ▶.
+          console.warn('[BLU3VIBE] Autoplay blocked — tap ▶ to play');
+          set({ isLoading: false, isPlaying: false, error: null });
+          return;
+        }
+        // NotSupportedError or network error
+        console.error('[BLU3VIBE] play() error:', err?.name, err?.message);
+        set({ isLoading: false, isPlaying: false, error: 'Could not load audio' });
+      });
   },
 
   pause: () => {
@@ -140,8 +129,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   resume: () => {
-    audio.play().catch(() => {});
     set({ isPlaying: true });
+    audio.play().catch((err) => {
+      console.warn('[BLU3VIBE] resume rejected:', err?.name);
+      if (err?.name !== 'AbortError') {
+        set({ isPlaying: false });
+      }
+    });
   },
 
   next: () => {
@@ -155,7 +149,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   prev: () => {
     const { currentTrack, queue, playTrack } = get();
     if (!currentTrack || queue.length === 0) return;
-    // If more than 3s in, restart; otherwise go to previous
     if (audio.currentTime > 3) {
       audio.currentTime = 0;
       return;

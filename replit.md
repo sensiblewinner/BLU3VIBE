@@ -94,3 +94,35 @@ Generated React Query hooks and fetch client from the OpenAPI spec (e.g. `useHea
 ### `scripts` (`@workspace/scripts`)
 
 Utility scripts package. Each script is a `.ts` file in `src/` with a corresponding npm script in `package.json`. Run scripts via `pnpm --filter @workspace/scripts run <script>`. Scripts can import any workspace package (e.g., `@workspace/db`) by adding it as a dependency in `scripts/package.json`.
+
+## BLU3VIBE App
+
+Music streaming + identifier app. Frontend: `artifacts/blu3vibe` (React + Vite, port 26108). API: `artifacts/api-server` (Express, port 8080).
+
+### Audio Pipeline
+
+1. User clicks song → `playTrack()` in `use-player.ts` runs synchronously within user gesture
+2. First play: silent WAV data URI played to unlock browser autoplay gate
+3. `audio.src = /api/music/stream?videoId=X&title=T&artist=A` → browser fetches
+4. Server-side (`music.ts` `/music/stream`): xcasper and iTunes run in PARALLEL
+   - iTunes Preview API resolves in ~500ms → returns iTunes 30s M4A preview
+   - xcasper probe runs in background (currently broken, returns 403) → cache upgrade if fixed
+5. Server normalizes `audio/x-m4p` → `audio/mp4` for universal browser compatibility
+6. `audio.play()` called SYNCHRONOUSLY within user gesture (not in canplay event)
+7. Promise resolves → sets `isPlaying: true`
+
+### Audio Limitations
+
+- xcasper.space proxy (`/api/proxy/stream`) returns 403 for all YouTube CDN URLs (IP-locked)
+- iTunes previews are 30 seconds only; playlist videos may not match well
+- Stream URL is relative `/api/music/stream?...` — routed via Replit proxy to port 8080
+
+### Key Files
+
+- `artifacts/blu3vibe/src/hooks/use-player.ts` — Zustand player store + audio element singleton
+- `artifacts/blu3vibe/src/components/PlayerBar.tsx` — Player UI (mini + expanded views)
+- `artifacts/api-server/src/routes/music.ts` — All music routes including `/music/stream`
+
+### Theme
+
+Dark navy blue (#060d18 background) + cyan accent (hsl(199 100% 50%)). NEVER use red as primary.

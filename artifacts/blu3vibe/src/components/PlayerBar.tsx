@@ -110,25 +110,20 @@ export function PlayerBar() {
     relatedEnabled,
   );
 
-  // Audio event bindings
+  // Audio event bindings — only progress/duration/ended are handled here.
+  // isPlaying is managed exclusively by the store actions (playTrack/pause/resume).
   useEffect(() => {
     const onTimeUpdate = () => {
       setProgress(audio.currentTime);
       setDuration(isNaN(audio.duration) ? 0 : audio.duration);
     };
     const onEnded = () => next();
-    const onPlay = () => usePlayerStore.setState({ isPlaying: true });
-    const onPause = () => usePlayerStore.setState({ isPlaying: false });
 
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('ended', onEnded);
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
     return () => {
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
     };
   }, [next, setProgress, setDuration]);
 
@@ -383,11 +378,12 @@ export function PlayerBar() {
               <button className="p-2 text-muted-foreground hover:text-white transition-colors">
                 <Shuffle className="w-5 h-5" />
               </button>
-              <button onClick={prev} className="p-2 text-white hover:text-primary transition-colors">
+              <button onClick={prev} aria-label="Previous" className="p-2 text-white hover:text-primary transition-colors">
                 <SkipBack className="w-7 h-7 fill-current" />
               </button>
               <button
                 onClick={isPlaying ? pause : resume}
+                aria-label={isLoading ? 'Loading' : isPlaying ? 'Pause' : 'Play'}
                 className="w-16 h-16 flex items-center justify-center rounded-full bg-primary text-black hover:scale-105 active:scale-95 transition-transform shadow-lg shadow-primary/30"
               >
                 {isLoading
@@ -396,7 +392,7 @@ export function PlayerBar() {
                   ? <Pause className="w-7 h-7 fill-current" />
                   : <Play className="w-7 h-7 fill-current ml-1" />}
               </button>
-              <button onClick={next} className="p-2 text-white hover:text-primary transition-colors">
+              <button onClick={next} aria-label="Next" className="p-2 text-white hover:text-primary transition-colors">
                 <SkipForward className="w-7 h-7 fill-current" />
               </button>
               <button className="p-2 text-muted-foreground hover:text-white transition-colors">
@@ -528,13 +524,14 @@ export function PlayerBar() {
         </button>
 
         {/* Desktop prev */}
-        <button onClick={prev} className="hidden md:flex text-white hover:text-primary p-2 transition-colors">
+        <button onClick={prev} aria-label="Previous" className="hidden md:flex text-white hover:text-primary p-2 transition-colors">
           <SkipBack className="w-5 h-5 fill-current" />
         </button>
 
         {/* Play/Pause */}
         <button
           onClick={isPlaying ? pause : resume}
+          aria-label={isLoading ? 'Loading' : isPlaying ? 'Pause' : 'Play'}
           className="w-10 h-10 md:w-12 md:h-12 flex items-center justify-center rounded-full bg-primary text-black hover:scale-105 active:scale-95 transition-transform shadow-md shadow-primary/30"
         >
           {isLoading
@@ -545,7 +542,7 @@ export function PlayerBar() {
         </button>
 
         {/* Next */}
-        <button onClick={next} className="text-white hover:text-primary p-2 transition-colors">
+        <button onClick={next} aria-label="Next" className="text-white hover:text-primary p-2 transition-colors">
           <SkipForward className="w-5 h-5 fill-current" />
         </button>
 

@@ -169,6 +169,88 @@ async function getAudioUrl(ytUrl: string): Promise<AudioResult> {
   return { success: false };
 }
 
+// ── Audio URL cache (per videoId, 45-min TTL) ────────────────────────────────
+
+const audioUrlCache = new Map<string, { url: string; expires: number }>();
+
+// Probe a URL: returns true if it serves audio bytes (not a 4xx/5xx error)
+async function probeUrl(url: string): Promise<boolean> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const r = await fetch(url, {
+      method: "GET",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)",
+        "Range": "bytes=0-1023",
+      },
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    // Drain body to avoid connection leaks
+    await r.body?.cancel();
+    return r.status === 200 || r.status === 206;
+  } catch {
+    return false;
+  }
+}
+
+// Search iTunes for a song by title+artist and return its 30-second preview URL
+async function itunesPreviewUrl(title: string, artist?: string): Promise<string | null> {
+  try {
+    const term = [title, artist].filter(Boolean).join(" ").slice(0, 100);
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=5`;
+    const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const d = await r.json() as { results?: Array<{ previewUrl?: string; trackName: string }> };
+    return d.results?.find((s) => s.previewUrl)?.previewUrl ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function getCachedAudioUrl(videoId: string, title?: string, artist?: string): Promise<string | null> {
+  const cached = audioUrlCache.get(videoId);
+  if (cached && cached.expires > Date.now()) return cached.url;
+
+  // ── Run xcasper and iTunes in parallel ──────────────────────────────────
+  // iTunes resolves in ~500ms (always works, 30-sec preview)
+  // xcasper probe takes ~7s and is currently returning 403 on all URLs
+  // Strategy: return iTunes immediately, let xcasper run in background to
+  // potentially upgrade the cache to a full song for future requests.
+
+  const xcasperP = getAudioUrl(`https://www.youtube.com/watch?v=${videoId}`)
+    .then(async (r) => {
+      if (!r.success || !r.downloadUrl) return null;
+      const works = await probeUrl(r.downloadUrl);
+      return works ? r.downloadUrl : null;
+    })
+    .catch(() => null);
+
+  const itunesP = title
+    ? itunesPreviewUrl(title, artist).catch(() => null)
+    : Promise.resolve<string | null>(null);
+
+  // Wait for iTunes first (fast path)
+  const itunesUrl = await itunesP;
+  if (itunesUrl) {
+    audioUrlCache.set(videoId, { url: itunesUrl, expires: Date.now() + 30 * 60 * 1000 });
+    // Background: if xcasper eventually works, upgrade the cache
+    xcasperP.then((url) => {
+      if (url) audioUrlCache.set(videoId, { url, expires: Date.now() + 45 * 60 * 1000 });
+    });
+    return itunesUrl;
+  }
+
+  // iTunes failed — fall back to xcasper (wait for it)
+  const xcasperUrl = await xcasperP;
+  if (xcasperUrl) {
+    audioUrlCache.set(videoId, { url: xcasperUrl, expires: Date.now() + 45 * 60 * 1000 });
+    return xcasperUrl;
+  }
+
+  return null;
+}
+
 // ── Categories ───────────────────────────────────────────────────────────────
 
 const CATEGORIES = [
@@ -218,6 +300,58 @@ router.get("/music/trending", async (req, res) => {
   } catch (err) {
     req.log.error(err, "Trending failed");
     res.status(500).json({ success: false, error: "Failed to fetch trending" });
+  }
+});
+
+// ── Streaming proxy — pipes audio to browser so src can be set synchronously ──
+
+router.get("/music/stream", async (req, res) => {
+  const { videoId, title, artist } = req.query as { videoId?: string; title?: string; artist?: string };
+  if (!videoId) { res.status(400).end("videoId required"); return; }
+
+  try {
+    const audioUrl = await getCachedAudioUrl(videoId, title, artist);
+    if (!audioUrl) { res.status(404).json({ error: "Audio not found" }); return; }
+
+    const fetchHeaders: Record<string, string> = {
+      "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)",
+    };
+    if (req.headers.range) fetchHeaders["Range"] = req.headers.range;
+
+    const audioRes = await fetch(audioUrl, { headers: fetchHeaders });
+
+    // Forward status (206 for range, 200 for full)
+    res.status(audioRes.status);
+    // Normalize iTunes-specific MIME types to standard audio/mp4 for browser compatibility
+    const upstreamType = audioRes.headers.get("Content-Type") ?? "audio/mpeg";
+    const normalizedType = upstreamType.includes("m4") || upstreamType.includes("aac")
+      ? "audio/mp4"
+      : upstreamType;
+    res.setHeader("Content-Type", normalizedType);
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+
+    const cl = audioRes.headers.get("Content-Length");
+    if (cl) res.setHeader("Content-Length", cl);
+    const cr = audioRes.headers.get("Content-Range");
+    if (cr) res.setHeader("Content-Range", cr);
+
+    if (!audioRes.body) { res.end(); return; }
+
+    const reader = audioRes.body.getReader();
+    req.on("close", () => reader.cancel().catch(() => {}));
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const ok = res.write(value);
+      if (!ok) await new Promise<void>((r) => res.once("drain", r));
+    }
+    res.end();
+  } catch (err) {
+    req.log.error(err, "Stream failed");
+    if (!res.headersSent) res.status(500).end();
   }
 });
 
