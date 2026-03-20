@@ -2,16 +2,174 @@ import { Router, type IRouter } from "express";
 
 const router: IRouter = Router();
 
-const BASE_URL = "https://apis.xwolf.space";
+const XCASPER = "https://apis.xcasper.space";
 
-async function fetchExternal(url: string): Promise<unknown> {
-  const res = await fetch(url, {
-    headers: {
-      "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)",
+// ── YouTube InnerTube helpers ────────────────────────────────────────────────
+
+const YT_BASE = "https://www.youtube.com/youtubei/v1";
+const YT_CTX = {
+  context: {
+    client: {
+      clientName: "WEB",
+      clientVersion: "2.20240101.00.00",
+      hl: "en",
+      gl: "US",
     },
+  },
+};
+
+async function ytPost(endpoint: string, body: object): Promise<unknown> {
+  const res = await fetch(`${YT_BASE}/${endpoint}?prettyPrint=false`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)",
+      "X-Youtube-Client-Name": "1",
+      "X-Youtube-Client-Version": "2.20240101.00.00",
+    },
+    body: JSON.stringify({ ...YT_CTX, ...body }),
+  });
+  if (!res.ok) throw new Error(`YouTube API ${res.status}`);
+  return res.json();
+}
+
+function thumb(videoId: string) {
+  return `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+}
+
+function parseVideos(renderers: Record<string, unknown>[]): Array<{
+  id: string;
+  title: string;
+  channelTitle: string;
+  duration: number;
+  thumbnail: string;
+  source: string;
+}> {
+  const results: ReturnType<typeof parseVideos> = [];
+  for (const r of renderers) {
+    const v = (r as Record<string, Record<string, unknown>>).videoRenderer;
+    if (!v) continue;
+    const id = v.videoId as string;
+    const title =
+      ((v.title as Record<string, unknown[]>)?.runs as Array<{ text: string }>)?.[0]?.text || "";
+    const channelTitle =
+      ((v.ownerText as Record<string, unknown[]>)?.runs as Array<{ text: string }>)?.[0]?.text ||
+      ((v.shortBylineText as Record<string, unknown[]>)?.runs as Array<{ text: string }>)?.[0]?.text ||
+      "";
+    const durationText =
+      ((v.lengthText as Record<string, string>)?.simpleText) || "";
+    let duration = 0;
+    if (durationText) {
+      const parts = durationText.split(":").map(Number);
+      if (parts.length === 2) duration = parts[0] * 60 + parts[1];
+      else if (parts.length === 3) duration = parts[0] * 3600 + parts[1] * 60 + parts[2];
+    }
+    if (id && title) {
+      results.push({ id, title, channelTitle, duration, thumbnail: thumb(id), source: "yt" });
+    }
+  }
+  return results;
+}
+
+async function ytSearch(query: string): Promise<ReturnType<typeof parseVideos>> {
+  const data = await ytPost("search", { query }) as Record<string, unknown>;
+  const sections =
+    (data?.contents as Record<string, unknown>)
+    ?.twoColumnSearchResultsRenderer as Record<string, unknown>;
+  const primary =
+    (sections?.primaryContents as Record<string, unknown>)
+    ?.sectionListRenderer as Record<string, unknown>;
+  const contentsList = (primary?.contents as Record<string, unknown>[]) || [];
+  const renderers: Record<string, unknown>[] = [];
+  for (const section of contentsList) {
+    const items =
+      ((section as Record<string, unknown>).itemSectionRenderer as Record<string, unknown[]>)
+      ?.contents || [];
+    renderers.push(...(items as Record<string, unknown>[]));
+  }
+  return parseVideos(renderers);
+}
+
+// ── xcasper.space helpers ────────────────────────────────────────────────────
+
+async function xcasperFetch(url: string): Promise<unknown> {
+  const res = await fetch(url, {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; BLU3VIBE/1.0)" },
   });
   return res.json();
 }
+
+// Try ytmp3 first, then fall back through yt-dl2…yt-dl5, then yt-dl
+const AUDIO_ENDPOINTS = [
+  `${XCASPER}/api/downloader/ytmp3`,
+  `${XCASPER}/api/downloader/yt-dl2`,
+  `${XCASPER}/api/downloader/yt-dl3`,
+  `${XCASPER}/api/downloader/yt-dl4`,
+  `${XCASPER}/api/downloader/yt-dl5`,
+  `${XCASPER}/api/downloader/yt-dl`,
+];
+
+interface AudioResult {
+  success: boolean;
+  downloadUrl?: string;
+  title?: string;
+  thumbnail?: string;
+  duration?: number;
+}
+
+async function getAudioUrl(ytUrl: string): Promise<AudioResult> {
+  for (const endpoint of AUDIO_ENDPOINTS) {
+    try {
+      const data = await xcasperFetch(`${endpoint}?url=${encodeURIComponent(ytUrl)}`) as Record<string, unknown>;
+      if (!data.success) continue;
+
+      // ytmp3 / yt-dl2..5 response shape: { data: { downloads: [{ url, ext, bitrate }] } }
+      const downloads = (data.data as Record<string, unknown[]>)?.downloads as Array<{
+        url: string; ext: string; bitrate?: number; quality?: string; type?: string;
+      }> | undefined;
+
+      if (downloads?.length) {
+        // Prefer m4a > opus > any audio — pick highest bitrate
+        const audio = downloads
+          .filter(d => !d.type || d.type === "audio" || d.ext === "m4a" || d.ext === "opus" || d.ext === "mp3")
+          .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+        const pick = audio[0] || downloads[0];
+        if (pick?.url) {
+          return {
+            success: true,
+            downloadUrl: pick.url,
+            title: (data.data as Record<string, unknown>)?.title as string,
+            thumbnail: (data.data as Record<string, unknown>)?.thumbnail as string,
+            duration: (data.data as Record<string, unknown>)?.duration as number,
+          };
+        }
+      }
+
+      // yt-dl response shape: { medias: [{ type, ext, url }] }
+      const medias = data.medias as Array<{
+        url: string; ext: string; type: string; label?: string;
+      }> | undefined;
+      if (medias?.length) {
+        const audio = medias.filter(m => m.type !== "video" || m.ext === "m4a" || m.ext === "opus");
+        const pick = audio[0] || medias[0];
+        if (pick?.url) {
+          return {
+            success: true,
+            downloadUrl: pick.url,
+            title: data.title as string,
+            thumbnail: data.thumbnail as string,
+            duration: data.duration as number,
+          };
+        }
+      }
+    } catch {
+      // try next endpoint
+    }
+  }
+  return { success: false };
+}
+
+// ── Categories ───────────────────────────────────────────────────────────────
 
 const CATEGORIES = [
   { id: "pop", name: "Pop", emoji: "🎤", query: "top pop hits 2025" },
@@ -26,10 +184,9 @@ const CATEGORIES = [
   { id: "latin", name: "Latin", emoji: "💃", query: "latin hits reggaeton 2025" },
   { id: "kpop", name: "K-Pop", emoji: "✨", query: "kpop hits 2025" },
   { id: "country", name: "Country", emoji: "🤠", query: "country music hits 2025" },
-  { id: "reggae", name: "Reggae", emoji: "🌴", query: "reggae music hits" },
-  { id: "gospel", name: "Gospel", emoji: "🙏", query: "gospel music praise worship" },
-  { id: "dance", name: "Dance", emoji: "🕺", query: "dance club music 2025" },
 ];
+
+// ── Routes ───────────────────────────────────────────────────────────────────
 
 router.get("/music/search", async (req, res) => {
   const { q } = req.query as { q?: string };
@@ -38,17 +195,7 @@ router.get("/music/search", async (req, res) => {
     return;
   }
   try {
-    const data = await fetchExternal(`${BASE_URL}/api/search?q=${encodeURIComponent(q)}`);
-    const result = data as Record<string, unknown>;
-    const items = ((result.items as Array<Record<string, unknown>>) || []).map((item) => ({
-      id: item.id,
-      title: item.title,
-      channelTitle: item.channelTitle,
-      duration: item.duration,
-      size: item.size,
-      thumbnail: `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-      source: item.source || "yt",
-    }));
+    const items = await ytSearch(q);
     res.json({ success: true, query: q, items });
   } catch (err) {
     req.log.error(err, "Search failed");
@@ -57,19 +204,16 @@ router.get("/music/search", async (req, res) => {
 });
 
 router.get("/music/trending", async (req, res) => {
-  const { country } = req.query as { country?: string };
+  const { country: _country } = req.query as { country?: string };
   try {
-    const data = await fetchExternal(`${BASE_URL}/api/trending${country ? `?country=${country}` : ""}`);
-    const result = data as Record<string, unknown>;
-    const items = ((result.items as Array<Record<string, unknown>>) || []).map((item) => ({
-      id: item.id,
-      title: item.title,
-      channelTitle: item.channelTitle,
-      duration: item.duration,
-      size: item.size,
-      thumbnail: `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-      source: item.source || "yt",
-    }));
+    // Use YouTube search for trending music discovery
+    const queries = [
+      "trending music hits 2025",
+      "top chart songs 2025",
+      "most popular songs right now",
+    ];
+    const q = queries[Math.floor(Math.random() * queries.length)];
+    const items = await ytSearch(q);
     res.json({ success: true, items });
   } catch (err) {
     req.log.error(err, "Trending failed");
@@ -85,8 +229,8 @@ router.get("/music/download/audio", async (req, res) => {
     return;
   }
   try {
-    const data = await fetchExternal(`${BASE_URL}/download/mp3?url=${encodeURIComponent(ytUrl)}`);
-    res.json(data);
+    const result = await getAudioUrl(ytUrl);
+    res.json(result);
   } catch (err) {
     req.log.error(err, "Audio download failed");
     res.status(500).json({ success: false, error: "Audio download failed" });
@@ -101,8 +245,25 @@ router.get("/music/download/video", async (req, res) => {
     return;
   }
   try {
-    const data = await fetchExternal(`${BASE_URL}/download/mp4?url=${encodeURIComponent(ytUrl)}`);
-    res.json(data);
+    const data = await xcasperFetch(
+      `${XCASPER}/api/downloader/ytmp4?url=${encodeURIComponent(ytUrl)}`
+    ) as Record<string, unknown>;
+
+    const downloads = (data.data as Record<string, unknown[]>)?.downloads as Array<{
+      url: string; extension: string; bitrate?: number; hasAudio?: boolean; quality?: string;
+    }> | undefined;
+
+    if (!downloads?.length) {
+      res.json({ success: false, error: "No video found" });
+      return;
+    }
+
+    // Prefer highest bitrate mp4 with audio
+    const mp4 = downloads
+      .filter(d => d.hasAudio !== false && (d.extension === "mp4" || !d.extension))
+      .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+    const pick = mp4[0] || downloads[0];
+    res.json({ success: true, downloadUrl: pick.url, quality: pick.quality });
   } catch (err) {
     req.log.error(err, "Video download failed");
     res.status(500).json({ success: false, error: "Video download failed" });
@@ -110,23 +271,30 @@ router.get("/music/download/video", async (req, res) => {
 });
 
 router.post("/music/identify", async (req, res) => {
-  const { query } = req.body as { query?: string };
+  const { query, audioUrl } = req.body as { query?: string; audioUrl?: string };
+
+  // If an audio URL is provided, use the Shazam-like recognition API
+  if (audioUrl) {
+    try {
+      const data = await xcasperFetch(
+        `${XCASPER}/api/search/shazam?url=${encodeURIComponent(audioUrl)}`
+      ) as Record<string, unknown>;
+      if (data.success) {
+        res.json({ success: true, results: [data], raw: data });
+        return;
+      }
+    } catch {
+      // fall through to text search
+    }
+  }
+
+  // Text-based fallback: search YouTube
   if (!query) {
-    res.status(400).json({ success: false, error: "query is required" });
+    res.status(400).json({ success: false, error: "query or audioUrl is required" });
     return;
   }
   try {
-    const data = await fetchExternal(`${BASE_URL}/api/search?q=${encodeURIComponent(query)}`);
-    const result = data as Record<string, unknown>;
-    const items = ((result.items as Array<Record<string, unknown>>) || []).map((item) => ({
-      id: item.id,
-      title: item.title,
-      channelTitle: item.channelTitle,
-      duration: item.duration,
-      size: item.size,
-      thumbnail: `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-      source: item.source || "yt",
-    }));
+    const items = await ytSearch(query);
     res.json({ success: true, results: items });
   } catch (err) {
     req.log.error(err, "Identify failed");
@@ -141,21 +309,11 @@ router.get("/music/spotify/search", async (req, res) => {
     return;
   }
   try {
-    const data = await fetchExternal(`${BASE_URL}/api/search?q=${encodeURIComponent(q + " spotify")}`);
-    const result = data as Record<string, unknown>;
-    const items = ((result.items as Array<Record<string, unknown>>) || []).map((item) => ({
-      id: item.id,
-      title: item.title,
-      channelTitle: item.channelTitle,
-      duration: item.duration,
-      size: item.size,
-      thumbnail: `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-      source: item.source || "yt",
-    }));
+    const items = await ytSearch(q);
     res.json({ success: true, query: q, items });
   } catch (err) {
-    req.log.error(err, "Spotify search failed");
-    res.status(500).json({ success: false, error: "Spotify search failed" });
+    req.log.error(err, "Search failed");
+    res.status(500).json({ success: false, error: "Search failed" });
   }
 });
 

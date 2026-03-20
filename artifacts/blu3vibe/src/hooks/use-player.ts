@@ -21,14 +21,18 @@ function destroyHls() {
   }
 }
 
+function isHlsUrl(url: string) {
+  return url.includes('.m3u8') || url.includes('manifest');
+}
+
 function attachStream(url: string, volume: number) {
   destroyHls();
 
-  if (Hls.isSupported()) {
+  if (isHlsUrl(url) && Hls.isSupported()) {
+    // HLS stream (legacy)
     hlsInstance = new Hls({ enableWorker: false });
     hlsInstance.loadSource(url);
     hlsInstance.attachMedia(audio);
-
     hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
       audio.volume = volume;
       audio.play().catch((err) => {
@@ -36,20 +40,21 @@ function attachStream(url: string, volume: number) {
         usePlayerStore.setState({ isPlaying: false, error: 'Playback blocked — tap play to start' });
       });
     });
-
     hlsInstance.on(Hls.Events.ERROR, (_e, data) => {
       if (data.fatal) {
         console.error('[BLU3VIBE] HLS fatal error:', data.type, data.details);
         usePlayerStore.setState({ isLoading: false, isPlaying: false, error: 'Stream error' });
       }
     });
-  } else if (audio.canPlayType('application/vnd.apple.mpegurl')) {
-    // Safari native HLS
+  } else {
+    // Direct audio URL (m4a, opus, mp3 via proxy)
     audio.src = url;
     audio.volume = volume;
-    audio.play().catch(() => {});
-  } else {
-    usePlayerStore.setState({ isPlaying: false, error: 'HLS not supported in this browser' });
+    usePlayerStore.setState({ isLoading: false, isPlaying: true });
+    audio.play().catch((err) => {
+      console.warn('[BLU3VIBE] Direct audio play() rejected:', err);
+      usePlayerStore.setState({ isPlaying: false, error: 'Playback blocked — tap play to start' });
+    });
   }
 }
 
